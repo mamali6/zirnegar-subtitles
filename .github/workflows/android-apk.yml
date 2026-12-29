@@ -1,0 +1,88 @@
+name: Build Zirnegar Offline Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Bundle TinyASR (EN + FA) & TinyTranslate (EN<->FA) Models inside APK (100% Offline)
+        run: |
+          mkdir -p dist/models dist/translate-models
+          ASR_BASE="https://dkaraush.github.io/tinyasr/models"
+          for f in silero_vad.onnx.gz tinypar.tpar.gz tinylid.bin.gz fa.tzf.gz en-ru-uk.tzf.gz; do
+            echo "Downloading ASR $f..."
+            curl -fSL --retry 4 --retry-delay 3 "$ASR_BASE/$f" -o "dist/models/$f"
+          done
+          TT_BASE="https://dkaraush.github.io/tinytranslate/models"
+          for f in core.ttpack.gz fa.ttpack.gz fa_in.ttpack.gz fa_out.ttpack.gz en.ttpack.gz en_in.ttpack.gz en_out.ttpack.gz; do
+            echo "Downloading TinyTranslate $f..."
+            curl -fSL --retry 4 --retry-delay 3 "$TT_BASE/$f" -o "dist/translate-models/$f"
+          done
+          ls -lh dist/models/ dist/translate-models/
+
+      - name: Sync Capacitor Android assets
+        run: npx cap sync android
+
+      - name: Build Standalone Offline Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Rename APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk zirnegar-android-offline.apk
+          ls -lh zirnegar-android-offline.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zirnegar-android-offline-apk
+          path: zirnegar-android-offline.apk
+          retention-days: 90
+
+      - name: Publish Offline APK to GitHub Release (android-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Zirnegar Subtitle Studio APK (100% Offline)
+          body: |
+            نسخه **۱۰۰٪ آفلاین و مستقل اندروید** اپلیکیشن اختصاصی زیرنویس **زیرنگار (Zirnegar)** — کاملاً جدا از آوانگار و بدون نیاز به اینترنت یا سرور.
+
+            تمام مدل‌های زیر از پیش داخل همین APK قرار داده شده‌اند:
+            - مدل صوتی انگلیسی/روسی/اوکراینی TinyASR (`en-ru-uk.tzf.gz` — ۳۳.۴ مگابایت)
+            - مدل صوتی فارسی TinyASR (`fa.tzf.gz` — ۳۵.۸ مگابایت) + تشخیص خودکار زبان + VAD
+            - موتور مترجم آفلاین TinyTranslate دوطرفه انگلیسی ↔ فارسی (هسته + واژگان)
+            - ویرایشگر تایم‌لاین زیرنویس، استایل‌دهی زنده (سینمایی، نتفلیکس، ریلز، کارائوکه کلمه‌ای، دوزبانه، واترمارک)، تبدیل قاب ۹:۱۶ ریلز، خروجی SRT/VTT/ASS و چسباندن مستقیم روی ویدیو (Hardsub) با ذخیره مستقیم در `Downloads/Zirnegar`
+          files: zirnegar-android-offline.apk
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

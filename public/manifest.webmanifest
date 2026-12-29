@@ -1,0 +1,32 @@
+{
+  "name": "زیرنگار — استودیو حرفه‌ای زیرنویس آفلاین",
+  "short_name": "زیرنگار",
+  "description": "ساخت خودکار زیرنویس ویدیو، ویرایش تایم‌لاین، ترجمه آفلاین ۸۲ زبان و چسباندن مستقیم روی ویدیو (Hardsub) بدون سرور",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "fa",
+  "background_color": "#0b0f19",
+  "theme_color": "#0b0f19",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "media",
+          "accept": ["video/*", "audio/*", ".srt", ".vtt", ".ass"]
+        }
+      ]
+    }
+  }
+}

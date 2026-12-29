@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">زیرنگار</string>
+    <string name="title_activity_main">زیرنگار</string>
+    <string name="package_name">app.zirnegar.subtitles</string>
+    <string name="custom_url_scheme">app.zirnegar.subtitles</string>
+</resources>

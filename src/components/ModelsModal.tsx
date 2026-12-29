@@ -1,0 +1,163 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Download, HardDrive, Languages, Trash2, X } from 'lucide-react';
+import type { DownloadProgress } from '../types';
+import { MODELS } from '../engine/models';
+import { tinyASREngine } from '../engine/tinyasrEngine';
+import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
+
+interface ModelsModalProps {
+  onClose: () => void;
+  onDownloadProgress: (p: DownloadProgress | null) => void;
+}
+
+export const ModelsModal: React.FC<ModelsModalProps> = ({ onClose, onDownloadProgress }) => {
+  const [cachedAsr, setCachedAsr] = useState<string[]>([]);
+  const [enFaReady, setEnFaReady] = useState(false);
+  const [busyKey, setBusyKey] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const refresh = async () => {
+    const [asrList, ttOk] = await Promise.all([
+      tinyASREngine.getCachedModels(),
+      tinyTranslateEngine.isEnFaCached(),
+    ]);
+    setCachedAsr(asrList);
+    setEnFaReady(ttOk);
+  };
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  const handleDownloadAsr = async (file: string) => {
+    setBusyKey(file);
+    setMsg('');
+    try {
+      await tinyASREngine.ensureModel(file, (p) => onDownloadProgress(p));
+      await refresh();
+      setMsg(`مدل ${file} با موفقیت ذخیره شد و کاملاً آفلاین در دسترس است.`);
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'خطا در دانلود مدل');
+    } finally {
+      onDownloadProgress(null);
+      setBusyKey('');
+    }
+  };
+
+  const handleDownloadEnFa = async () => {
+    setBusyKey('tt-en-fa');
+    setMsg('');
+    try {
+      await tinyTranslateEngine.prepareOfflineEnFa((p) => onDownloadProgress(p));
+      await refresh();
+      setMsg('پک مترجم آفلاین انگلیسی ↔ فارسی آماده شد.');
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'خطا در دانلود مترجم');
+    } finally {
+      onDownloadProgress(null);
+      setBusyKey('');
+    }
+  };
+
+  const handleClearAll = async () => {
+    await Promise.all([tinyASREngine.clearModelCache(), tinyTranslateEngine.clearCache()]);
+    await refresh();
+    setMsg('کش مدل‌های دانلودشده پاک شد.');
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div className="modal-title">
+            <HardDrive size={18} />
+            <h2>مدیریت مدل‌های آفلاین (۱۰۰٪ روی دستگاه)</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="modal-content">
+          <div className="section-card">
+            <div className="section-head compact">
+              <Languages size={16} />
+              <h3>مترجم آفلاین TinyTranslate (انگلیسی ↔ فارسی)</h3>
+            </div>
+            <p className="muted-p">
+              با دانلود یک‌باره این بسته (~۴۸ مگابایت)، ترجمه تمام زیرنویس‌ها بین فارسی و انگلیسی حتی در حالت هواپیما انجام می‌شود.
+            </p>
+            <div className="model-item-row">
+              <div>
+                <strong>پک دوطرفه انگلیسی ↔ فارسی</strong>
+                <span className="sub">شامل هسته مشترک + واژگان و مدل‌های EN/FA</span>
+              </div>
+              {enFaReady ? (
+                <span className="ready-pill">
+                  <CheckCircle2 size={14} /> آماده آفلاین
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={Boolean(busyKey)}
+                  onClick={handleDownloadEnFa}
+                >
+                  <Download size={14} />
+                  {busyKey === 'tt-en-fa' ? 'در حال دانلود...' : 'دانلود آفلاین'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="section-card">
+            <div className="section-head compact">
+              <HardDrive size={16} />
+              <h3>مدل‌های تشخیص گفتار ویدیو (TinyASR)</h3>
+            </div>
+            <div className="models-list">
+              {MODELS.filter((m) => m.featured).map((m) => {
+                const isCached = cachedAsr.includes(m.file);
+                return (
+                  <div key={m.file} className="model-item-row">
+                    <div>
+                      <strong>{m.nameFa}</strong>
+                      <span className="sub">{m.file} — {m.mb} MB</span>
+                    </div>
+                    {isCached ? (
+                      <span className="ready-pill">
+                        <CheckCircle2 size={14} /> آماده آفلاین
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={Boolean(busyKey)}
+                        onClick={() => handleDownloadAsr(m.file)}
+                      >
+                        <Download size={14} />
+                        {busyKey === m.file ? 'در حال دانلود...' : 'دانلود'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {msg && <div className="inline-toast">{msg}</div>}
+
+          <div className="modal-foot">
+            <button type="button" className="btn btn-sm btn-danger-soft" onClick={handleClearAll}>
+              <Trash2 size={14} />
+              پاک کردن کش مدل‌ها
+            </button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
+              بستن
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
