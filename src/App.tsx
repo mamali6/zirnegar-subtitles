@@ -1,15 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Captions,
   Download,
+  FileText,
+  Film,
+  FolderOpen,
   HardDrive,
   Languages,
   ListVideo,
+  Menu,
   Moon,
   Palette,
   Plus,
   Sun,
+  X,
 } from 'lucide-react';
 import {
   type AspectRatioMode,
@@ -45,6 +50,7 @@ import { StyleAndExportPanel } from './components/StyleAndExportPanel';
 import { ModelsModal } from './components/ModelsModal';
 
 type StudioTab = 'cues' | 'translate' | 'style' | 'export';
+type ProjectFilter = 'all' | 'video' | 'translated' | 'bilingual';
 
 function uid(): string {
   return `zp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -63,6 +69,10 @@ export default function App() {
   const [mediaBlob, setMediaBlob] = useState<Blob | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
 
+  const [launcherMode, setLauncherMode] = useState<'auto' | 'import'>('auto');
+  const [projectFilter, setProjectFilter] = useState<ProjectFilter>('all');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   const [studioTab, setStudioTab] = useState<StudioTab>('cues');
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('original');
   const [currentTime, setCurrentTime] = useState(0);
@@ -79,8 +89,9 @@ export default function App() {
   const [translatingCueId, setTranslatingCueId] = useState<number | null>(null);
   const [showModels, setShowModels] = useState(false);
 
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    return (localStorage.getItem('zirnegar-theme') as 'dark' | 'light') || 'dark';
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('zirnegar-theme');
+    return saved === 'dark' ? 'dark' : 'light';
   });
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -90,14 +101,12 @@ export default function App() {
     localStorage.setItem('zirnegar-theme', theme);
   }, [theme]);
 
-  // Load saved projects from IndexedDB on boot
   useEffect(() => {
     listProjects()
       .then(setProjects)
       .catch(() => {});
   }, []);
 
-  // Manage Object URL lifecycle for active media blob
   useEffect(() => {
     if (!mediaBlob) {
       setMediaUrl(null);
@@ -107,6 +116,25 @@ export default function App() {
     setMediaUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [mediaBlob]);
+
+  const filteredProjects = useMemo(() => {
+    return projects.filter((p) => {
+      if (projectFilter === 'video') return p.isVideo;
+      if (projectFilter === 'translated') return Boolean(p.translatedLang);
+      if (projectFilter === 'bilingual') return Boolean(p.bilingualMode);
+      return true;
+    });
+  }, [projects, projectFilter]);
+
+  const counts = useMemo(
+    () => ({
+      all: projects.length,
+      video: projects.filter((p) => p.isVideo).length,
+      translated: projects.filter((p) => Boolean(p.translatedLang)).length,
+      bilingual: projects.filter((p) => Boolean(p.bilingualMode)).length,
+    }),
+    [projects]
+  );
 
   const persistProject = useCallback(async (proj: SubtitleProject) => {
     const updated = { ...proj, updatedAt: Date.now() };
@@ -120,6 +148,7 @@ export default function App() {
 
   const openProjectInStudio = useCallback(async (proj: SubtitleProject, directBlob?: Blob | null) => {
     setActiveProject(proj);
+    setSidebarOpen(false);
     setHistoryPast([]);
     setHistoryFuture([]);
     setCurrentTime(0);
@@ -276,7 +305,6 @@ export default function App() {
     [openProjectInStudio]
   );
 
-  // Consume Native Android Share Intent & PWA Web Share Target
   useEffect(() => {
     const consumeNative = () => {
       const bridge = getAndroidBridge();
@@ -347,7 +375,6 @@ export default function App() {
     return () => window.removeEventListener('zirnegar-native-share', consumeNative);
   }, [handleImportSubtitleFile, handleStartAutoSubtitle]);
 
-  // Cues mutation with Undo/Redo stack
   const handleChangeCues = useCallback(
     (nextCues: SubtitleCue[]) => {
       if (!activeProject) return;
@@ -374,7 +401,6 @@ export default function App() {
     persistProject({ ...activeProject, cues: next });
   }, [activeProject, historyFuture, persistProject]);
 
-  // Global keyboard shortcuts inside Studio
   useEffect(() => {
     if (!activeProject) return;
     const onKey = (e: KeyboardEvent) => {
@@ -429,263 +455,497 @@ export default function App() {
     });
   };
 
+  const goHome = () => {
+    setActiveProject(null);
+    setMediaBlob(null);
+    setSidebarOpen(false);
+  };
+
   return (
     <div className="app-shell">
-      {/* Sticky Safe-Area Header */}
-      <header className="top-bar">
-        <div className="top-bar-inner">
-          <div className="brand-side">
-            {activeProject && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="بازگشت به لیست پروژه‌ها"
-                onClick={() => {
-                  setActiveProject(null);
-                  setMediaBlob(null);
-                }}
-              >
-                <ArrowRight size={18} />
-              </button>
-            )}
-            <div className="brand-logo">
-              <Captions size={20} />
-            </div>
-            <div className="brand-text">
-              <strong>زیرنگار</strong>
-              {activeProject ? (
-                <input
-                  className="project-title-input"
-                  value={activeProject.title}
-                  onChange={(e) => persistProject({ ...activeProject, title: e.target.value })}
-                  aria-label="نام پروژه"
-                />
-              ) : (
-                <span>استودیو حرفه‌ای زیرنویس آفلاین</span>
-              )}
-            </div>
+      {/* Fixed Mobile Header (exact Avanegar layout & iOS safe-area) */}
+      <header className="mobile-header">
+        <div className="mobile-header-side">
+          {activeProject ? (
+            <button type="button" className="icon-btn" onClick={goHome} aria-label="بازگشت">
+              <ArrowRight size={20} />
+            </button>
+          ) : (
+            <button type="button" className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="منو">
+              <Menu size={20} />
+            </button>
+          )}
+          <div className="mobile-brand">
+            <span className="mobile-brand-dot">
+              <Captions size={15} />
+            </span>
+            <strong>{activeProject ? activeProject.title : 'زیرنگار'}</strong>
           </div>
+        </div>
 
-          <div className="top-actions">
-            {activeProject && (
-              <button
-                type="button"
-                className="pill-btn"
-                onClick={() => {
-                  setActiveProject(null);
-                  setMediaBlob(null);
-                }}
-              >
-                <Plus size={14} />
-                پروژه جدید
-              </button>
-            )}
-            <button
-              type="button"
-              className="pill-btn"
-              onClick={() => setShowModels(true)}
-              title="مدیریت مدل‌های آفلاین"
-            >
-              <HardDrive size={14} />
-              مدل‌ها
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              title={theme === 'dark' ? 'حالت روشن' : 'حالت تاریک'}
-            >
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            </button>
-          </div>
+        <div className="mobile-header-side">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setShowModels(true)}
+            title="مدل‌های آفلاین"
+          >
+            <HardDrive size={18} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            title={theme === 'dark' ? 'حالت روز' : 'حالت شب'}
+          >
+            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
         </div>
       </header>
 
-      {/* Global Model Download Progress Pill */}
-      {downloadProgress && (
-        <div className="download-banner">
-          <div className="download-banner-top">
-            <span>
-              {downloadProgress.phase === 'downloading' ? 'در حال دانلود آفلاین:' : 'در حال بارگذاری در حافظه:'}{' '}
-              <strong>{downloadProgress.modelName}</strong>
-            </span>
-            <span>
-              {(downloadProgress.loaded / 1e6).toFixed(1)} / {(downloadProgress.total / 1e6).toFixed(1)} MB
-            </span>
+      {/* Sidebar Drawer Overlay on Mobile */}
+      {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
+
+      {/* Right Sidebar (exact Avanegar 280px sidebar) */}
+      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+        <div className="brand">
+          <div className="brand-logo">
+            <Captions size={22} />
           </div>
-          <div className="progress-bar">
-            <div
-              style={{
-                width: `${Math.min(100, Math.round((downloadProgress.loaded / Math.max(1, downloadProgress.total)) * 100))}%`,
-              }}
-            />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h1 className="brand-title">زیرنگار</h1>
+            <p className="brand-sub">استودیو زیرنویس آفلاین</p>
           </div>
+          <button
+            type="button"
+            className="icon-btn-xs mobile-only-btn"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="بستن منو"
+          >
+            <X size={16} />
+          </button>
         </div>
-      )}
 
-      {/* Main Content */}
-      {!activeProject ? (
-        <LauncherView
-          projects={projects}
-          busyStage={busyStage}
-          busyRatio={busyRatio}
-          busyPartial={busyPartial}
-          errorMsg={errorMsg}
-          onStartAutoSubtitle={handleStartAutoSubtitle}
-          onImportSubtitleFile={handleImportSubtitleFile}
-          onCreateManualVideoProject={handleCreateManualVideoProject}
-          onOpenProject={(p) => openProjectInStudio(p)}
-          onDeleteProject={async (id) => {
-            await deleteProject(id);
-            setProjects((prev) => prev.filter((p) => p.id !== id));
+        <div className="engine-badge">
+          <span className="status-dot ready" />
+          <span>موتور زیرنویس و ترجمه آفلاین آماده</span>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-record"
+          style={{ width: '100%' }}
+          onClick={() => {
+            goHome();
+            setLauncherMode('auto');
           }}
-        />
-      ) : (
-        <main className="studio-workspace">
-          <div className="studio-stage-col">
-            <VideoStage
-              mediaUrl={mediaUrl}
-              isVideo={activeProject.isVideo}
-              cues={activeProject.cues}
-              style={activeProject.style}
-              aspectPreview={aspectRatio}
-              currentTime={currentTime}
-              duration={activeProject.durationSec}
-              selectedCueId={selectedCueId}
-              onTimeUpdate={setCurrentTime}
-              onDurationChange={(d) => {
-                if (Math.abs(d - activeProject.durationSec) > 0.3) {
-                  persistProject({ ...activeProject, durationSec: d });
-                }
-              }}
-              onSelectCue={setSelectedCueId}
-              onAttachVideo={handleAttachVideo}
-              videoRef={videoRef}
-            />
+        >
+          <Plus size={16} />
+          پروژه زیرنویس جدید
+        </button>
+
+        <nav className="nav-section">
+          <div className="nav-section-header">
+            <span>آرشیو پروژه‌ها</span>
           </div>
+          <button
+            type="button"
+            className={`nav-item ${!activeProject && projectFilter === 'all' ? 'active' : ''}`}
+            onClick={() => {
+              goHome();
+              setProjectFilter('all');
+            }}
+          >
+            <span className="nav-item-main">
+              <FolderOpen size={16} />
+              <span className="nav-item-name">همه پروژه‌ها</span>
+            </span>
+            <span className="nav-count">{counts.all}</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item ${!activeProject && projectFilter === 'video' ? 'active' : ''}`}
+            onClick={() => {
+              goHome();
+              setProjectFilter('video');
+            }}
+          >
+            <span className="nav-item-main">
+              <Film size={16} />
+              <span className="nav-item-name">پروژه‌های ویدیویی</span>
+            </span>
+            <span className="nav-count">{counts.video}</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item ${!activeProject && projectFilter === 'translated' ? 'active' : ''}`}
+            onClick={() => {
+              goHome();
+              setProjectFilter('translated');
+            }}
+          >
+            <span className="nav-item-main">
+              <Languages size={16} />
+              <span className="nav-item-name">ترجمه‌شده</span>
+            </span>
+            <span className="nav-count">{counts.translated}</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item ${!activeProject && projectFilter === 'bilingual' ? 'active' : ''}`}
+            onClick={() => {
+              goHome();
+              setProjectFilter('bilingual');
+            }}
+          >
+            <span className="nav-item-main">
+              <FileText size={16} />
+              <span className="nav-item-name">دوزبانه</span>
+            </span>
+            <span className="nav-count">{counts.bilingual}</span>
+          </button>
+        </nav>
 
-          <aside className="studio-inspector-col">
-            <nav className="studio-tabs">
+        {projects.length > 0 && (
+          <nav className="nav-section">
+            <div className="nav-section-header">
+              <span>پروژه‌های اخیر</span>
+            </div>
+            {projects.slice(0, 6).map((p) => (
               <button
+                key={p.id}
                 type="button"
-                className={studioTab === 'cues' ? 'active' : ''}
-                onClick={() => setStudioTab('cues')}
+                className={`nav-item ${activeProject?.id === p.id ? 'active' : ''}`}
+                onClick={() => openProjectInStudio(p)}
               >
-                <ListVideo size={15} />
-                خطوط ({activeProject.cues.length})
+                <span className="nav-item-main">
+                  <span className="cat-dot" style={{ background: p.translatedLang ? '#059669' : '#2563eb' }} />
+                  <span className="nav-item-name">{p.title}</span>
+                </span>
+                <span className="nav-count">{p.cues.length}</span>
               </button>
-              <button
-                type="button"
-                className={studioTab === 'translate' ? 'active' : ''}
-                onClick={() => setStudioTab('translate')}
-              >
-                <Languages size={15} />
-                ترجمه
-              </button>
-              <button
-                type="button"
-                className={studioTab === 'style' ? 'active' : ''}
-                onClick={() => setStudioTab('style')}
-              >
-                <Palette size={15} />
-                استایل
-              </button>
-              <button
-                type="button"
-                className={studioTab === 'export' ? 'active' : ''}
-                onClick={() => setStudioTab('export')}
-              >
-                <Download size={15} />
-                خروجی
-              </button>
-            </nav>
+            ))}
+          </nav>
+        )}
 
-            {studioTab === 'cues' && (
-              <CueEditorPanel
-                cues={activeProject.cues}
-                words={activeProject.words}
-                durationSec={activeProject.durationSec}
-                currentTime={currentTime}
-                selectedCueId={selectedCueId}
-                canUndo={historyPast.length > 0}
-                canRedo={historyFuture.length > 0}
-                translatingCueId={translatingCueId}
-                onChangeCues={handleChangeCues}
-                onUndo={handleUndo}
-                onRedo={handleRedo}
-                onSelectCue={setSelectedCueId}
-                onSeek={(sec) => {
-                  if (videoRef.current) videoRef.current.currentTime = sec;
-                  setCurrentTime(sec);
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => {
+              setSidebarOpen(false);
+              setShowModels(true);
+            }}
+          >
+            <span className="nav-item-main">
+              <HardDrive size={16} />
+              <span className="nav-item-name">مدیریت مدل‌های آفلاین</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          >
+            <span className="nav-item-main">
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              <span className="nav-item-name">{theme === 'dark' ? 'حالت روز (روشن)' : 'حالت شب (تیره)'}</span>
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area (exact Avanegar main-area) */}
+      <main className="main-area">
+        {downloadProgress && (
+          <div className="progress-banner">
+            <div className="progress-row">
+              <span>
+                {downloadProgress.phase === 'downloading' ? 'در حال دانلود آفلاین:' : 'در حال بارگذاری در حافظه:'}{' '}
+                <strong>{downloadProgress.modelName}</strong>
+              </span>
+              <span>
+                {(downloadProgress.loaded / 1e6).toFixed(1)} / {(downloadProgress.total / 1e6).toFixed(1)} MB
+              </span>
+            </div>
+            <div className="progress-track">
+              <div
+                className="progress-fill"
+                style={{
+                  width: `${Math.min(100, Math.round((downloadProgress.loaded / Math.max(1, downloadProgress.total)) * 100))}%`,
                 }}
-                onTranslateSingleCue={handleTranslateSingleCue}
               />
-            )}
+            </div>
+          </div>
+        )}
 
-            {studioTab === 'translate' && (
-              <TranslatePanel
-                project={activeProject}
-                onApplyTranslation={({ cues, originalCues, translatedLang, bilingualMode }) => {
-                  setHistoryPast((prev) => [...prev.slice(-39), activeProject.cues]);
-                  setHistoryFuture([]);
-                  persistProject({
-                    ...activeProject,
-                    cues,
-                    originalCues,
-                    translatedLang,
-                    bilingualMode,
-                  });
-                }}
-                onRestoreOriginal={() => {
-                  if (!activeProject.originalCues) return;
-                  setHistoryPast((prev) => [...prev.slice(-39), activeProject.cues]);
-                  persistProject({
-                    ...activeProject,
-                    cues: activeProject.originalCues,
-                    translatedLang: undefined,
-                    bilingualMode: false,
-                  });
-                }}
-                onSwapBilingualLines={() => {
-                  const nextOrder =
-                    activeProject.style.bilingualOrder === 'translated-top' ? 'original-top' : 'translated-top';
-                  persistProject({
-                    ...activeProject,
-                    style: { ...activeProject.style, bilingualOrder: nextOrder },
-                  });
-                }}
-                onDownloadProgress={setDownloadProgress}
+        {!activeProject ? (
+          <LauncherView
+            mode={launcherMode}
+            onModeChange={setLauncherMode}
+            projects={filteredProjects}
+            busyStage={busyStage}
+            busyRatio={busyRatio}
+            busyPartial={busyPartial}
+            errorMsg={errorMsg}
+            onStartAutoSubtitle={handleStartAutoSubtitle}
+            onImportSubtitleFile={handleImportSubtitleFile}
+            onCreateManualVideoProject={handleCreateManualVideoProject}
+            onOpenProject={(p) => openProjectInStudio(p)}
+            onDeleteProject={async (id) => {
+              await deleteProject(id);
+              setProjects((prev) => prev.filter((p) => p.id !== id));
+            }}
+          />
+        ) : (
+          <div className="active-studio-wrap">
+            {/* Project Top Header Card */}
+            <div className="studio-project-bar">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={goHome}>
+                <ArrowRight size={15} />
+                پروژه‌ها
+              </button>
+              <input
+                className="studio-project-title"
+                value={activeProject.title}
+                onChange={(e) => persistProject({ ...activeProject, title: e.target.value })}
+                aria-label="نام پروژه"
               />
-            )}
+              <span className="cue-count-pill">{activeProject.cues.length} خط زیرنویس</span>
+            </div>
 
-            {(studioTab === 'style' || studioTab === 'export') && (
-              <StyleAndExportPanel
-                mode={studioTab}
-                project={activeProject}
-                mediaBlob={mediaBlob}
-                aspectRatio={aspectRatio}
-                onAspectRatioChange={setAspectRatio}
-                onUpdateStyle={(patch: Partial<SubtitleStyleConfig>) => {
-                  persistProject({
-                    ...activeProject,
-                    style: { ...activeProject.style, ...patch },
-                  });
-                }}
-                onTranslatedForBurn={(cues, originalCues, tgtLang, bilingual) => {
-                  persistProject({
-                    ...activeProject,
-                    cues,
-                    originalCues,
-                    translatedLang: tgtLang,
-                    bilingualMode: bilingual,
-                  });
-                }}
-                onDownloadProgress={setDownloadProgress}
-              />
-            )}
-          </aside>
-        </main>
-      )}
+            <div className="studio-workspace">
+              <div className="studio-stage-col">
+                <VideoStage
+                  mediaUrl={mediaUrl}
+                  isVideo={activeProject.isVideo}
+                  cues={activeProject.cues}
+                  style={activeProject.style}
+                  aspectPreview={aspectRatio}
+                  currentTime={currentTime}
+                  duration={activeProject.durationSec}
+                  selectedCueId={selectedCueId}
+                  onTimeUpdate={setCurrentTime}
+                  onDurationChange={(d) => {
+                    if (Math.abs(d - activeProject.durationSec) > 0.3) {
+                      persistProject({ ...activeProject, durationSec: d });
+                    }
+                  }}
+                  onSelectCue={setSelectedCueId}
+                  onAttachVideo={handleAttachVideo}
+                  videoRef={videoRef}
+                />
+              </div>
+
+              <div className="studio-inspector-col">
+                <div className="mode-switch mode-switch-4">
+                  <button
+                    type="button"
+                    className={`mode-btn ${studioTab === 'cues' ? 'active' : ''}`}
+                    onClick={() => setStudioTab('cues')}
+                  >
+                    <ListVideo size={15} />
+                    خطوط
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn ${studioTab === 'translate' ? 'active' : ''}`}
+                    onClick={() => setStudioTab('translate')}
+                  >
+                    <Languages size={15} />
+                    ترجمه
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn ${studioTab === 'style' ? 'active' : ''}`}
+                    onClick={() => setStudioTab('style')}
+                  >
+                    <Palette size={15} />
+                    استایل
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn ${studioTab === 'export' ? 'active' : ''}`}
+                    onClick={() => setStudioTab('export')}
+                  >
+                    <Download size={15} />
+                    خروجی
+                  </button>
+                </div>
+
+                {studioTab === 'cues' && (
+                  <CueEditorPanel
+                    cues={activeProject.cues}
+                    words={activeProject.words}
+                    durationSec={activeProject.durationSec}
+                    currentTime={currentTime}
+                    selectedCueId={selectedCueId}
+                    canUndo={historyPast.length > 0}
+                    canRedo={historyFuture.length > 0}
+                    translatingCueId={translatingCueId}
+                    onChangeCues={handleChangeCues}
+                    onUndo={handleUndo}
+                    onRedo={handleRedo}
+                    onSelectCue={setSelectedCueId}
+                    onSeek={(sec) => {
+                      if (videoRef.current) videoRef.current.currentTime = sec;
+                      setCurrentTime(sec);
+                    }}
+                    onTranslateSingleCue={handleTranslateSingleCue}
+                  />
+                )}
+
+                {studioTab === 'translate' && (
+                  <TranslatePanel
+                    project={activeProject}
+                    onApplyTranslation={({ cues, originalCues, translatedLang, bilingualMode }) => {
+                      setHistoryPast((prev) => [...prev.slice(-39), activeProject.cues]);
+                      setHistoryFuture([]);
+                      persistProject({
+                        ...activeProject,
+                        cues,
+                        originalCues,
+                        translatedLang,
+                        bilingualMode,
+                      });
+                    }}
+                    onRestoreOriginal={() => {
+                      if (!activeProject.originalCues) return;
+                      setHistoryPast((prev) => [...prev.slice(-39), activeProject.cues]);
+                      persistProject({
+                        ...activeProject,
+                        cues: activeProject.originalCues,
+                        translatedLang: undefined,
+                        bilingualMode: false,
+                      });
+                    }}
+                    onSwapBilingualLines={() => {
+                      const nextOrder =
+                        activeProject.style.bilingualOrder === 'translated-top' ? 'original-top' : 'translated-top';
+                      persistProject({
+                        ...activeProject,
+                        style: { ...activeProject.style, bilingualOrder: nextOrder },
+                      });
+                    }}
+                    onDownloadProgress={setDownloadProgress}
+                  />
+                )}
+
+                {(studioTab === 'style' || studioTab === 'export') && (
+                  <StyleAndExportPanel
+                    mode={studioTab}
+                    project={activeProject}
+                    mediaBlob={mediaBlob}
+                    aspectRatio={aspectRatio}
+                    onAspectRatioChange={setAspectRatio}
+                    onUpdateStyle={(patch: Partial<SubtitleStyleConfig>) => {
+                      persistProject({
+                        ...activeProject,
+                        style: { ...activeProject.style, ...patch },
+                      });
+                    }}
+                    onTranslatedForBurn={(cues, originalCues, tgtLang, bilingual) => {
+                      persistProject({
+                        ...activeProject,
+                        cues,
+                        originalCues,
+                        translatedLang: tgtLang,
+                        bilingualMode: bilingual,
+                      });
+                    }}
+                    onDownloadProgress={setDownloadProgress}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation Bar (exact Avanegar bottom-nav) */}
+      <nav className="bottom-nav">
+        {!activeProject ? (
+          <>
+            <button
+              type="button"
+              className={`bottom-nav-btn ${launcherMode === 'auto' ? 'active' : ''}`}
+              onClick={() => {
+                setLauncherMode('auto');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            >
+              <Captions size={19} />
+              <span>زیرنویس جدید</span>
+            </button>
+            <button
+              type="button"
+              className={`bottom-nav-btn ${launcherMode === 'import' ? 'active' : ''}`}
+              onClick={() => {
+                setLauncherMode('import');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            >
+              <FileText size={19} />
+              <span>ورود SRT</span>
+            </button>
+            <button
+              type="button"
+              className="bottom-nav-btn"
+              onClick={() => {
+                const el = document.getElementById('projects-archive');
+                el?.scrollIntoView({ behavior: 'smooth' });
+              }}
+            >
+              <FolderOpen size={19} />
+              <span>پروژه‌ها</span>
+              {projects.length > 0 && <span className="bottom-nav-badge">{projects.length}</span>}
+            </button>
+            <button
+              type="button"
+              className="bottom-nav-btn"
+              onClick={() => setShowModels(true)}
+            >
+              <HardDrive size={19} />
+              <span>مدل‌ها</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={`bottom-nav-btn ${studioTab === 'cues' ? 'active' : ''}`}
+              onClick={() => setStudioTab('cues')}
+            >
+              <ListVideo size={19} />
+              <span>خطوط</span>
+            </button>
+            <button
+              type="button"
+              className={`bottom-nav-btn ${studioTab === 'translate' ? 'active' : ''}`}
+              onClick={() => setStudioTab('translate')}
+            >
+              <Languages size={19} />
+              <span>ترجمه</span>
+            </button>
+            <button
+              type="button"
+              className={`bottom-nav-btn ${studioTab === 'style' ? 'active' : ''}`}
+              onClick={() => setStudioTab('style')}
+            >
+              <Palette size={19} />
+              <span>استایل</span>
+            </button>
+            <button
+              type="button"
+              className={`bottom-nav-btn ${studioTab === 'export' ? 'active' : ''}`}
+              onClick={() => setStudioTab('export')}
+            >
+              <Download size={19} />
+              <span>خروجی</span>
+            </button>
+          </>
+        )}
+      </nav>
 
       {showModels && (
         <ModelsModal

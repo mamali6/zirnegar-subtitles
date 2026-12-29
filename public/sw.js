@@ -1,4 +1,4 @@
-const APP_CACHE = 'zirnegar-app-v1';
+const APP_CACHE = 'zirnegar-app-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
