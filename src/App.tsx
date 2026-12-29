@@ -733,6 +733,16 @@ export default function App() {
                   }}
                   onSelectCue={setSelectedCueId}
                   onAttachVideo={handleAttachVideo}
+                  onChangeDisplayMode={(displayMode) => {
+                    persistProject({
+                      ...activeProject,
+                      style: {
+                        ...activeProject.style,
+                        displayMode,
+                        karaokeHighlight: displayMode === 'karaoke',
+                      },
+                    });
+                  }}
                   videoRef={videoRef}
                 />
               </div>
@@ -949,6 +959,7 @@ export default function App() {
 
       {showModels && (
         <ModelsModal
+          downloadProgress={downloadProgress}
           onClose={() => setShowModels(false)}
           onDownloadProgress={setDownloadProgress}
         />

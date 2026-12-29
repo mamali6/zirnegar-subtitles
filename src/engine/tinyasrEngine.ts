@@ -1,6 +1,7 @@
 import type { DownloadProgress, TranscriptWord } from '../types';
 import { MODEL_BASE_URL, MODEL_BY_LANG, MODEL_CACHE_NAME, MODEL_FALLBACK_BASE_URL, MODELS, resolveModelCode } from './models';
 import { HELPER_SRC, LID_SRC, THREADS_SRC, WORKER_SRC } from './workerSources';
+import { fetchResilientModel, isFileCachedInStorage, isNativeCapacitor } from '../utils/resilientModelFetch';
 
 export function wordsToText(words: TranscriptWord[]): string {
   let out = '';
@@ -21,88 +22,6 @@ async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
   if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
   return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-}
-
-function isNativeCapacitor(): boolean {
-  return Boolean(
-    typeof window !== 'undefined' &&
-      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
-  );
-}
-
-async function fetchWithCache(
-  fileName: string,
-  expectedBytes: number,
-  onProgress?: (loaded: number, total: number) => void
-): Promise<ArrayBuffer> {
-  const primaryUrl = `${MODEL_BASE_URL}${fileName}`;
-  const fallbackUrl = `${MODEL_FALLBACK_BASE_URL}${fileName}`;
-  const native = isNativeCapacitor();
-  let cache: Cache | null = null;
-  if (typeof caches !== 'undefined') {
-    try {
-      cache = await caches.open(MODEL_CACHE_NAME);
-      const cached = (await cache.match(primaryUrl)) || (await cache.match(fallbackUrl));
-      if (cached && cached.ok) {
-        const buf = await cached.arrayBuffer();
-        onProgress?.(buf.byteLength, buf.byteLength);
-        return buf;
-      }
-    } catch {
-      cache = null;
-    }
-  }
-
-  let res: Response;
-  let servedLocally = false;
-  try {
-    res = await fetch(primaryUrl, { mode: 'cors' });
-    const ct = res.headers.get('content-type') || '';
-    if (!res.ok || ct.includes('text/html')) {
-      res = await fetch(fallbackUrl, { mode: 'cors' });
-    } else if (native) {
-      servedLocally = true;
-    }
-  } catch {
-    res = await fetch(fallbackUrl, { mode: 'cors' });
-  }
-  if (!res.ok) throw new Error(`خطا در دانلود ${fileName} (${res.status})`);
-
-  const total = Number(res.headers.get('content-length')) || expectedBytes;
-  if (!res.body) {
-    const buf = await res.arrayBuffer();
-    onProgress?.(buf.byteLength, total);
-    return buf;
-  }
-
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let got = 0;
-  onProgress?.(0, total);
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    onProgress?.(got, total);
-  }
-  const buf = await new Blob(chunks).arrayBuffer();
-  if (cache && !servedLocally) {
-    try {
-      await cache.put(
-        primaryUrl,
-        new Response(buf.slice(0), {
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'Cross-Origin-Resource-Policy': 'cross-origin',
-          },
-        })
-      );
-    } catch {
-      // ignore quota
-    }
-  }
-  return buf;
 }
 
 function speechOnly(a: Float32Array): Float32Array {
@@ -150,8 +69,12 @@ class TinyASREngine {
   private worker: Worker | null = null;
   private lidWorker: Worker | null = null;
   private lidLangs: string[] | null = null;
+  private lidReadyPromise: Promise<void> | null = null;
   private lidSeq = 0;
   private lidWait = new Map<number, (probs: Float32Array | null) => void>();
+
+  private cachedWasm: ArrayBuffer | null = null;
+  private cachedMtWasm: ArrayBuffer | null = null;
 
   private readyPromise: Promise<{ threads: number }> | null = null;
   private readyResolve: ((v: { threads: number }) => void) | null = null;
@@ -196,7 +119,29 @@ class TinyASREngine {
     return getBin(`/wasm/${baseName}.wasm`);
   }
 
-  public init(onStatus?: (msg: string) => void): Promise<{ threads: number }> {
+  private fetchModelFile(
+    fileName: string,
+    label: string,
+    expectedBytes: number,
+    onDownload?: (p: DownloadProgress) => void
+  ): Promise<ArrayBuffer> {
+    return fetchResilientModel({
+      group: 'asr',
+      fileName,
+      primaryUrl: `${MODEL_BASE_URL}${fileName}`,
+      fallbackUrl: `${MODEL_FALLBACK_BASE_URL}${fileName}`,
+      cacheName: MODEL_CACHE_NAME,
+      expectedBytes,
+      onProgress: (loaded, total) => {
+        onDownload?.({ file: fileName, modelName: label, loaded, total, phase: 'downloading' });
+      },
+    });
+  }
+
+  public init(
+    onStatus?: (msg: string) => void,
+    onDownload?: (p: DownloadProgress) => void
+  ): Promise<{ threads: number }> {
     if (this.readyPromise) return this.readyPromise;
     this.readyPromise = new Promise((resolve, reject) => {
       this.readyResolve = resolve;
@@ -211,16 +156,19 @@ class TinyASREngine {
             ? Math.min(4, navigator.hardwareConcurrency || 1)
             : 1;
 
-        const [wasm, vadGz, paraGz, mt] = await Promise.all([
-          this.pickWasm('tinyasr'),
-          fetchWithCache('silero_vad.onnx.gz', 1_940_000),
-          fetchWithCache('tinypar.tpar.gz', 715_000).catch(() => null),
-          threads > 1 ? this.pickWasm('tinyasr-mt').catch(() => null) : Promise.resolve(null),
-        ]);
+        const wasm = await this.pickWasm('tinyasr');
+        const mt = threads > 1 ? await this.pickWasm('tinyasr-mt').catch(() => null) : null;
+        this.cachedWasm = wasm.slice(0);
+        this.cachedMtWasm = mt ? mt.slice(0) : null;
+
+        // Sequential resilient downloads so mobile connections never choke
+        const vadGz = await this.fetchModelFile('silero_vad.onnx.gz', 'تشخیص سکوت (VAD)', 1_940_000, onDownload);
+        const paraGz = await this.fetchModelFile('tinypar.tpar.gz', 'بندبندی جملات', 715_000, onDownload).catch(
+          () => null
+        );
+        onDownload?.({ file: 'silero_vad.onnx.gz', modelName: 'راه‌اندازی موتور', loaded: 1, total: 1, phase: 'loading' });
 
         const [vad, para] = await Promise.all([gunzip(vadGz), paraGz ? gunzip(paraGz) : Promise.resolve(null)]);
-
-        this.bootLid(wasm.slice(0), mt ? mt.slice(0) : null, threads).catch(() => {});
 
         this.worker = this.createInlineWorker(WORKER_SRC);
         this.worker.onmessage = (ev) => this.handleWorkerMessage(ev.data);
@@ -242,27 +190,47 @@ class TinyASREngine {
     return this.readyPromise;
   }
 
-  private async bootLid(wasm: ArrayBuffer, mt: ArrayBuffer | null, threads: number): Promise<void> {
-    const lidGz = await fetchWithCache('tinylid.bin.gz', 3_880_000);
-    const model = await gunzip(lidGz);
-    this.lidWorker = this.createInlineWorker(LID_SRC);
-    this.lidWorker.onmessage = (ev) => {
-      const m = ev.data;
-      if (m.type === 'ready') {
-        this.lidLangs = m.langs;
-      } else if (m.type === 'probs') {
-        const fn = this.lidWait.get(m.id);
-        this.lidWait.delete(m.id);
-        fn?.(m.probs);
-      } else if (m.type === 'error' && m.id) {
-        const fn = this.lidWait.get(m.id);
-        this.lidWait.delete(m.id);
-        fn?.(null);
-      }
-    };
-    const transfers: Transferable[] = [wasm, model];
-    if (mt) transfers.push(mt);
-    this.lidWorker.postMessage({ type: 'init', wasm, model, mt, threads, helper: HELPER_SRC }, transfers);
+  // Lazy-loaded ONLY when user picks 'auto' language detection
+  private ensureLid(onDownload?: (p: DownloadProgress) => void): Promise<void> {
+    if (this.lidLangs) return Promise.resolve();
+    if (this.lidReadyPromise) return this.lidReadyPromise;
+
+    this.lidReadyPromise = (async () => {
+      const wasm = this.cachedWasm ? this.cachedWasm.slice(0) : await this.pickWasm('tinyasr');
+      const mt = this.cachedMtWasm ? this.cachedMtWasm.slice(0) : null;
+      const lidGz = await this.fetchModelFile('tinylid.bin.gz', 'تشخیص خودکار زبان', 3_880_000, onDownload);
+      const model = await gunzip(lidGz);
+
+      await new Promise<void>((resolve, reject) => {
+        this.lidWorker = this.createInlineWorker(LID_SRC);
+        this.lidWorker.onmessage = (ev) => {
+          const m = ev.data;
+          if (m.type === 'ready') {
+            this.lidLangs = m.langs;
+            resolve();
+          } else if (m.type === 'probs') {
+            const fn = this.lidWait.get(m.id);
+            this.lidWait.delete(m.id);
+            fn?.(m.probs);
+          } else if (m.type === 'error') {
+            if (m.id) {
+              const fn = this.lidWait.get(m.id);
+              this.lidWait.delete(m.id);
+              fn?.(null);
+            } else {
+              reject(new Error(m.text || 'lid error'));
+            }
+          }
+        };
+        const transfers: Transferable[] = [wasm, model];
+        if (mt) transfers.push(mt);
+        this.lidWorker.postMessage({ type: 'init', wasm, model, mt, threads: this.threads, helper: HELPER_SRC }, transfers);
+      });
+    })().catch(() => {
+      this.lidReadyPromise = null;
+    });
+
+    return this.lidReadyPromise;
   }
 
   private handleWorkerMessage(m: any) {
@@ -297,7 +265,7 @@ class TinyASREngine {
   }
 
   public async ensureModel(file: string, onProgress?: (p: DownloadProgress) => void): Promise<void> {
-    await this.init();
+    await this.init(undefined, onProgress);
     if (this.loadedModels.has(file)) return;
     const existing = this.loadingModels.get(file);
     if (existing) return existing.promise;
@@ -315,9 +283,7 @@ class TinyASREngine {
     this.loadingModels.set(file, { promise, resolve, reject });
 
     try {
-      const gzBuf = await fetchWithCache(`${file}.gz`, expectedBytes, (loaded, total) => {
-        onProgress?.({ file, modelName, loaded, total, phase: 'downloading' });
-      });
+      const gzBuf = await this.fetchModelFile(`${file}.gz`, modelName, expectedBytes, onProgress);
       onProgress?.({ file, modelName, loaded: gzBuf.byteLength, total: gzBuf.byteLength, phase: 'loading' });
       const rawBuf = await gunzip(gzBuf);
       this.worker!.postMessage({ type: 'model', file, buf: rawBuf }, [rawBuf]);
@@ -331,7 +297,11 @@ class TinyASREngine {
     return promise;
   }
 
-  public async detectLanguage(pcm16k: Float32Array): Promise<{ lang: string; prob: number } | null> {
+  public async detectLanguage(
+    pcm16k: Float32Array,
+    onDownload?: (p: DownloadProgress) => void
+  ): Promise<{ lang: string; prob: number } | null> {
+    await this.ensureLid(onDownload);
     if (!this.lidWorker || !this.lidLangs) return null;
     const sp = speechOnly(pcm16k);
     if (sp.length < 8000) return null;
@@ -380,7 +350,7 @@ class TinyASREngine {
       onProgress?: (ratio: number, partialText: string) => void;
     }
   ): Promise<FileTranscriptionResult> {
-    await this.init(callbacks?.onStage);
+    await this.init(callbacks?.onStage, callbacks?.onDownload);
 
     callbacks?.onStage?.(`در حال استخراج صدای ${file.name}...`);
     const { pcm, durationSec } = await this.decodeAudioTo16k(file);
@@ -388,7 +358,7 @@ class TinyASREngine {
     let chosenLang = langSetting === 'auto' ? 'en' : langSetting;
     if (langSetting === 'auto') {
       callbacks?.onStage?.('در حال تشخیص خودکار زبان ویدیو...');
-      const detected = await this.detectLanguage(pcm);
+      const detected = await this.detectLanguage(pcm, callbacks?.onDownload);
       if (detected && detected.prob >= 0.32) {
         chosenLang = detected.lang;
       }
@@ -434,16 +404,9 @@ class TinyASREngine {
         }
       }
     }
-    if (typeof caches !== 'undefined') {
-      try {
-        const cache = await caches.open(MODEL_CACHE_NAME);
-        const keys = await cache.keys();
-        for (const req of keys) {
-          const name = req.url.split('/').pop() || '';
-          if (name.endsWith('.tzf.gz')) found.add(name.replace(/\.gz$/, ''));
-        }
-      } catch {
-        // ignore
+    for (const m of MODELS) {
+      if (await isFileCachedInStorage(MODEL_CACHE_NAME, 'asr', `${m.file}.gz`, `${MODEL_BASE_URL}${m.file}.gz`)) {
+        found.add(m.file);
       }
     }
     return [...found];

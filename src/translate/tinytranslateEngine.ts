@@ -1,113 +1,16 @@
 import type { DownloadProgress, SubtitleCue } from '../types';
 import { getTranslateLangLabel } from './languages';
 import { TT_HELPER_SRC, TT_THREADS_SRC, TT_WORKER_SRC } from './workerSources';
+import { fetchResilientModel, isFileCachedInStorage, isNativeCapacitor } from '../utils/resilientModelFetch';
 
 export const TRANSLATE_CACHE_NAME = 'zirnegar-translate-models-v1';
 const PRIMARY_BASE = '/translate-models/';
 const FALLBACK_BASE = 'https://dkaraush.github.io/tinytranslate/models/';
 
-function isNativeCapacitor(): boolean {
-  return Boolean(
-    typeof window !== 'undefined' &&
-      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
-  );
-}
-
 async function gunzip(buf: ArrayBuffer): Promise<ArrayBuffer> {
   const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
   if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
   return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function downloadWithRetry(
-  url: string,
-  expectedBytes: number,
-  onProgress?: (loaded: number, total: number) => void,
-  maxAttempts = 3
-): Promise<ArrayBuffer> {
-  let lastErr: unknown = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const res = await fetch(url, { mode: 'cors' });
-      const ct = res.headers.get('content-type') || '';
-      if (!res.ok || ct.includes('text/html')) throw new Error(`HTTP ${res.status}`);
-      const total = Number(res.headers.get('content-length')) || expectedBytes;
-      if (!res.body) {
-        const buf = await res.arrayBuffer();
-        onProgress?.(buf.byteLength, total);
-        return buf;
-      }
-      const reader = res.body.getReader();
-      const parts: Uint8Array[] = [];
-      let got = 0;
-      onProgress?.(0, total);
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        parts.push(value);
-        got += value.length;
-        onProgress?.(got, total);
-      }
-      return await new Blob(parts).arrayBuffer();
-    } catch (err) {
-      lastErr = err;
-      if (attempt < maxAttempts) await sleep(700 * attempt);
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
-}
-
-async function fetchPackCached(
-  fileName: string,
-  expectedBytes: number,
-  onProgress?: (loaded: number, total: number) => void
-): Promise<ArrayBuffer> {
-  const primaryUrl = `${PRIMARY_BASE}${fileName}`;
-  const fallbackUrl = `${FALLBACK_BASE}${fileName}`;
-  const native = isNativeCapacitor();
-
-  let cache: Cache | null = null;
-  if (typeof caches !== 'undefined') {
-    try {
-      cache = await caches.open(TRANSLATE_CACHE_NAME);
-      const cached = (await cache.match(primaryUrl)) || (await cache.match(fallbackUrl));
-      if (cached && cached.ok) {
-        const buf = await cached.arrayBuffer();
-        onProgress?.(buf.byteLength, buf.byteLength);
-        return buf;
-      }
-    } catch {
-      cache = null;
-    }
-  }
-
-  let buf: ArrayBuffer;
-  let servedLocally = false;
-  try {
-    buf = await downloadWithRetry(primaryUrl, expectedBytes, onProgress, 3);
-    if (native) servedLocally = true;
-  } catch {
-    buf = await downloadWithRetry(fallbackUrl, expectedBytes, onProgress, 2);
-  }
-
-  if (cache && !servedLocally) {
-    try {
-      await cache.put(
-        primaryUrl,
-        new Response(buf.slice(0), {
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'Cross-Origin-Resource-Policy': 'cross-origin',
-          },
-        })
-      );
-    } catch {
-      // ignore quota
-    }
-  }
-  return buf;
 }
 
 class TinyTranslateEngine {
@@ -241,10 +144,24 @@ class TinyTranslateEngine {
     if (key.startsWith('in:') && this.loaded.in.has(key.slice(3))) return;
     if (key.startsWith('out:') && this.loaded.out.has(key.slice(4))) return;
 
-    const gzBuf = await fetchPackCached(fileName, estBytes, (loaded, total) => {
-      onDownload?.({ file: fileName, modelName: `مترجم: ${label}`, loaded, total, phase: 'downloading' });
+    const gzBuf = await fetchResilientModel({
+      group: 'translate',
+      fileName,
+      primaryUrl: `${PRIMARY_BASE}${fileName}`,
+      fallbackUrl: `${FALLBACK_BASE}${fileName}`,
+      cacheName: TRANSLATE_CACHE_NAME,
+      expectedBytes: estBytes,
+      onProgress: (loaded, total) => {
+        onDownload?.({ file: fileName, modelName: `مترجم: ${label}`, loaded, total, phase: 'downloading' });
+      },
     });
-    onDownload?.({ file: fileName, modelName: `مترجم: ${label}`, loaded: gzBuf.byteLength, total: gzBuf.byteLength, phase: 'loading' });
+    onDownload?.({
+      file: fileName,
+      modelName: `مترجم: ${label}`,
+      loaded: gzBuf.byteLength,
+      total: gzBuf.byteLength,
+      phase: 'loading',
+    });
     const raw = await gunzip(gzBuf);
 
     await new Promise<void>((resolve, reject) => {
@@ -376,19 +293,12 @@ class TinyTranslateEngine {
         // ignore
       }
     }
-    if (typeof caches === 'undefined') return false;
-    try {
-      const cache = await caches.open(TRANSLATE_CACHE_NAME);
-      const keys = await cache.keys();
-      const urls = keys.map((r) => r.url);
-      return (
-        urls.some((u) => u.includes('core.ttpack.gz')) &&
-        urls.some((u) => u.includes('fa_out.ttpack.gz')) &&
-        urls.some((u) => u.includes('en_in.ttpack.gz'))
-      );
-    } catch {
-      return false;
-    }
+    const [coreOk, enInOk, faOutOk] = await Promise.all([
+      isFileCachedInStorage(TRANSLATE_CACHE_NAME, 'translate', 'core.ttpack.gz', `${PRIMARY_BASE}core.ttpack.gz`),
+      isFileCachedInStorage(TRANSLATE_CACHE_NAME, 'translate', 'en_in.ttpack.gz', `${PRIMARY_BASE}en_in.ttpack.gz`),
+      isFileCachedInStorage(TRANSLATE_CACHE_NAME, 'translate', 'fa_out.ttpack.gz', `${PRIMARY_BASE}fa_out.ttpack.gz`),
+    ]);
+    return coreOk && enInOk && faOutOk;
   }
 
   public async clearCache(): Promise<void> {

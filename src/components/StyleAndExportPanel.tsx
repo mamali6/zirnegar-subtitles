@@ -14,10 +14,12 @@ import {
 } from 'lucide-react';
 import {
   type AspectRatioMode,
+  DISPLAY_MODE_OPTIONS,
   type DownloadProgress,
   type FontFamilyChoice,
   STYLE_PRESETS,
   type StylePresetId,
+  type SubtitleAnimation,
   type SubtitleCue,
   type SubtitleProject,
   type SubtitleStyleConfig,
@@ -171,6 +173,60 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   if (mode === 'style') {
     return (
       <div className="panel-body">
+        <div className="section-card">
+          <div className="section-head compact">
+            <Sparkles size={16} />
+            <h3>نوع نمایش زیرنویس (کامل، تکه‌تکه، تک‌کلمه، تایپی و...)</h3>
+          </div>
+          <div className="preset-grid">
+            {DISPLAY_MODE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`preset-card ${(style.displayMode || 'full') === opt.id ? 'active' : ''}`}
+                onClick={() =>
+                  onUpdateStyle({
+                    displayMode: opt.id,
+                    karaokeHighlight: opt.id === 'karaoke',
+                  })
+                }
+              >
+                <strong>{opt.label}</strong>
+                <span>{opt.desc}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="form-grid-2">
+            {(style.displayMode || 'full') === 'chunks' && (
+              <label className="field">
+                <span>تعداد کلمه در هر تکه</span>
+                <select
+                  value={style.chunkWordCount || 3}
+                  onChange={(e) => onUpdateStyle({ chunkWordCount: Number(e.target.value) })}
+                >
+                  <option value={2}>۲ کلمه (خیلی سریع — تیک‌تاک)</option>
+                  <option value={3}>۳ کلمه (پیشنهادی ریلز/شورتس)</option>
+                  <option value={4}>۴ کلمه (متعادل)</option>
+                </select>
+              </label>
+            )}
+
+            <label className="field">
+              <span>انیمیشن ورود هر خط / تکه</span>
+              <select
+                value={style.animation || 'fade'}
+                onChange={(e) => onUpdateStyle({ animation: e.target.value as SubtitleAnimation })}
+              >
+                <option value="none">بدون افکت (فوری)</option>
+                <option value="fade">محو نرم (Fade)</option>
+                <option value="pop">پاپ بزرگ‌نمایی (ریلز)</option>
+                <option value="slide">اسلاید نرم از پایین</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
         <div className="section-card">
           <div className="section-head compact">
             <Palette size={16} />

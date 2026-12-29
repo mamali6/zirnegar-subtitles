@@ -1,8 +1,8 @@
 // 100% Client-Side Offline Pro Hardsub Video Renderer
-// Features: Full Style Customizer, Bilingual 2-color layout, Karaoke Active-Word Highlight,
-// Aspect Ratio Conversion (9:16 Reels w/ blurred bg, 1:1 Square, 16:9, Original), Watermark, & Quality Bitrate.
+// Supports 6 Display Modes (Full, Chunk-by-Chunk, Word-by-Word, Progressive/Typewriter, Karaoke, Lyrics Scroll),
+// Entrance Animations (None, Fade, Pop, Slide), Bilingual 2-color layout, Aspect Ratio Conversion, & Watermark.
 
-import type { AspectRatioMode, SubtitleCue, SubtitleStyleConfig } from '../types';
+import type { AspectRatioMode, SubtitleCue, SubtitleStyleConfig, TranscriptWord } from '../types';
 
 export type HardsubBitrate = 'compact' | 'standard' | 'high';
 
@@ -12,6 +12,12 @@ export interface HardsubRenderOptions {
   bitrate: HardsubBitrate;
   onProgress?: (ratio: number, currentSec: number, totalSec: number) => void;
   signal?: AbortSignal;
+}
+
+interface TimedWord {
+  text: string;
+  start: number;
+  end: number;
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -75,9 +81,64 @@ function isRtlText(text: string): boolean {
   return /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
 }
 
+/**
+ * Returns word-level timings for a cue's primary text.
+ * Uses real TinyASR word timestamps when they match the current text, or generates smooth
+ * character-weighted proportional timings for translated subtitles & imported SRT files!
+ */
+function getTimedWordsForCue(cue: SubtitleCue): TimedWord[] {
+  const textWords = cue.text.replace(/\n+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!textWords.length) return [];
+
+  if (cue.words && cue.words.length > 0) {
+    const cleanRaw = cue.words.filter((w: TranscriptWord) => w.text && w.text !== '\n' && w.text !== '\n\n');
+    // Use native ASR timings if text was not heavily replaced/translated
+    if (cleanRaw.length === textWords.length) {
+      return cleanRaw.map((w, i) => ({
+        text: textWords[i],
+        start: w.start,
+        end: w.end > w.start ? w.end : w.start + 0.35,
+      }));
+    }
+  }
+
+  // Smooth proportional timing based on word length (+ small base weight per word)
+  const duration = Math.max(0.25, cue.end - cue.start);
+  const weights = textWords.map((w) => Math.max(2, w.length + 1));
+  const totalW = weights.reduce((a, b) => a + b, 0);
+  let cursor = cue.start;
+  return textWords.map((word, idx) => {
+    const sliceDur = (weights[idx] / totalW) * duration;
+    const start = cursor;
+    const end = idx === textWords.length - 1 ? cue.end : cursor + sliceDur;
+    cursor = end;
+    return { text: word, start, end };
+  });
+}
+
+function computeAnimTransform(
+  elapsedSec: number,
+  animation: SubtitleStyleConfig['animation']
+): { alpha: number; scale: number; offsetY: number } {
+  if (!animation || animation === 'none') return { alpha: 1, scale: 1, offsetY: 0 };
+  const t = Math.max(0, Math.min(1, elapsedSec / 0.16));
+  const easeOut = 1 - Math.pow(1 - t, 3);
+  if (animation === 'fade') {
+    return { alpha: easeOut, scale: 1, offsetY: 0 };
+  }
+  if (animation === 'pop') {
+    // Subtle springy overshoot 0.86 -> 1.03 -> 1.0
+    const scale = t < 0.7 ? 0.86 + (t / 0.7) * 0.17 : 1.03 - ((t - 0.7) / 0.3) * 0.03;
+    return { alpha: Math.min(1, t * 1.6), scale, offsetY: 0 };
+  }
+  // 'slide'
+  return { alpha: easeOut, scale: 1, offsetY: Math.round((1 - easeOut) * 18) };
+}
+
 interface RenderLine {
   text: string;
   isSecondary: boolean;
+  dimmed?: boolean;
   rtl: boolean;
   fontSize: number;
   lineHeight: number;
@@ -90,7 +151,8 @@ export function drawSubtitleOnCanvas(
   h: number,
   cue: SubtitleCue | null,
   currentTime: number,
-  style: SubtitleStyleConfig
+  style: SubtitleStyleConfig,
+  nextCue?: SubtitleCue | null
 ) {
   // 1) Optional Watermark
   if (style.watermarkText.trim()) {
@@ -105,42 +167,92 @@ export function drawSubtitleOnCanvas(
     const isLeft = style.watermarkPosition.endsWith('left');
     const isTop = style.watermarkPosition.startsWith('top');
     ctx.textAlign = isLeft ? 'left' : 'right';
-    ctx.fillText(style.watermarkText.trim(), isLeft ? margin : w - margin, isTop ? margin + wmSize * 0.5 : h - margin - wmSize * 0.5);
+    ctx.fillText(
+      style.watermarkText.trim(),
+      isLeft ? margin : w - margin,
+      isTop ? margin + wmSize * 0.5 : h - margin - wmSize * 0.5
+    );
     ctx.restore();
   }
 
   if (!cue || !cue.text.trim()) return;
 
+  const displayMode = style.displayMode || (style.karaokeHighlight ? 'karaoke' : 'full');
   const baseDim = Math.min(w, h);
   const primarySize = Math.max(16, Math.min(82, Math.round(baseDim * (style.fontSizePct / 100))));
   const secondarySize = Math.max(14, Math.round(primarySize * 0.78));
   const maxWidth = w * (Math.max(50, Math.min(96, style.maxWidthPct)) / 100);
   const fontStack = `${style.fontFamily}, Vazirmatn, Tahoma, system-ui, sans-serif`;
 
+  // Clamp effective time inside cue range when paused on a selected cue for preview
+  const effTime =
+    currentTime >= cue.start - 0.05 && currentTime <= cue.end + 0.08
+      ? currentTime
+      : cue.start + (cue.end - cue.start) * 0.45;
+
+  const timedWords = getTimedWordsForCue(cue);
+
+  // Determine active segment text & entrance timestamp depending on displayMode
+  let activePrimaryText = cue.text;
+  let segmentStartTime = cue.start;
+  let activeWordsSubset: TimedWord[] | null = null;
+
+  if (displayMode === 'chunks' && timedWords.length > 0) {
+    const chunkSize = Math.max(2, Math.min(5, style.chunkWordCount || 3));
+    const chunks: TimedWord[][] = [];
+    for (let i = 0; i < timedWords.length; i += chunkSize) {
+      chunks.push(timedWords.slice(i, i + chunkSize));
+    }
+    const chosen =
+      chunks.find((ch) => effTime >= ch[0].start - 0.04 && effTime <= ch[ch.length - 1].end + 0.06) ||
+      chunks.find((ch) => effTime < ch[0].start) ||
+      chunks[chunks.length - 1];
+    activePrimaryText = chosen.map((x) => x.text).join(' ');
+    segmentStartTime = chosen[0].start;
+    activeWordsSubset = chosen;
+  } else if (displayMode === 'word-by-word' && timedWords.length > 0) {
+    const chosen =
+      timedWords.find((wd) => effTime >= wd.start - 0.04 && effTime <= wd.end + 0.06) ||
+      timedWords.find((wd) => effTime < wd.start) ||
+      timedWords[timedWords.length - 1];
+    activePrimaryText = chosen.text;
+    segmentStartTime = chosen.start;
+    activeWordsSubset = [chosen];
+  } else if (displayMode === 'progressive' && timedWords.length > 0) {
+    const visible = timedWords.filter((wd) => wd.start <= effTime + 0.04);
+    const list = visible.length > 0 ? visible : [timedWords[0]];
+    activePrimaryText = list.map((x) => x.text).join(' ');
+    segmentStartTime = list[list.length - 1].start;
+    activeWordsSubset = list;
+  }
+
+  const anim = computeAnimTransform(Math.max(0, effTime - segmentStartTime), style.animation);
+
   ctx.save();
+  ctx.globalAlpha = anim.alpha;
 
-  // Special Karaoke mode when enabled and word timings match primary text (monolingual)
-  const useKaraoke =
-    style.karaokeHighlight &&
-    !cue.secondaryText &&
-    cue.words &&
-    cue.words.length > 0 &&
-    cue.words.length <= 24;
+  // Apply pop/slide around subtitle center
+  const bottomMargin = Math.round(h * (style.yPositionPct / 100));
 
-  if (useKaraoke && cue.words) {
+  // Karaoke mode (or Chunks with highlight when karaokeHighlight enabled)
+  const useWordHighlight =
+    (displayMode === 'karaoke' || (style.karaokeHighlight && displayMode === 'chunks')) &&
+    timedWords.length > 0 &&
+    timedWords.length <= 36;
+
+  if (useWordHighlight) {
+    const wordsToRender = activeWordsSubset || timedWords;
     ctx.font = `${style.fontWeight} ${primarySize}px ${fontStack}`;
     ctx.textBaseline = 'middle';
-    const rtl = isRtlText(cue.text);
-    const lineHeight = Math.round(primarySize * 1.4);
+    const rtl = isRtlText(activePrimaryText);
+    const lineHeight = Math.round(primarySize * 1.42);
     const spaceW = ctx.measureText(' ').width;
 
-    // Group words into wrapped lines
     const wordLines: Array<Array<{ text: string; start: number; end: number; width: number }>> = [];
     let curLine: Array<{ text: string; start: number; end: number; width: number }> = [];
     let curW = 0;
 
-    for (const wd of cue.words) {
-      if (wd.text === '\n' || wd.text === '\n\n') continue;
+    for (const wd of wordsToRender) {
       const wWidth = ctx.measureText(wd.text).width;
       if (curLine.length > 0 && curW + spaceW + wWidth > maxWidth) {
         wordLines.push(curLine);
@@ -153,17 +265,36 @@ export function drawSubtitleOnCanvas(
     }
     if (curLine.length) wordLines.push(curLine);
 
-    const padX = Math.round(primarySize * 0.55);
-    const padY = Math.round(primarySize * 0.32);
-    const blockH = wordLines.length * lineHeight + padY * 2;
-    const bottomMargin = Math.round(h * (style.yPositionPct / 100));
-    const startY = Math.max(12, Math.min(h - blockH - 12, h - blockH - bottomMargin));
+    const secondaryLines = cue.secondaryText
+      ? (() => {
+          ctx.font = `500 ${secondarySize}px ${fontStack}`;
+          return wrapLines(ctx, cue.secondaryText, maxWidth);
+        })()
+      : [];
+
+    ctx.font = `${style.fontWeight} ${primarySize}px ${fontStack}`;
+    const secLineH = Math.round(secondarySize * 1.38);
+    const padX = Math.round(primarySize * 0.58);
+    const padY = Math.round(primarySize * 0.34);
+    const blockH = wordLines.length * lineHeight + secondaryLines.length * secLineH + padY * 2;
+    const startY = Math.max(12, Math.min(h - blockH - 12, h - blockH - bottomMargin)) + anim.offsetY;
+
+    if (anim.scale !== 1) {
+      const cy = startY + blockH / 2;
+      ctx.translate(w / 2, cy);
+      ctx.scale(anim.scale, anim.scale);
+      ctx.translate(-w / 2, -cy);
+    }
 
     if (style.boxEnabled) {
-      const widest = Math.max(
+      const widestPrimary = Math.max(
+        0,
         ...wordLines.map((ln) => ln.reduce((acc, x) => acc + x.width, 0) + Math.max(0, ln.length - 1) * spaceW)
       );
-      const boxW = Math.min(w - 16, widest + padX * 2);
+      ctx.font = `500 ${secondarySize}px ${fontStack}`;
+      const widestSec = Math.max(0, ...secondaryLines.map((s) => ctx.measureText(s).width));
+      ctx.font = `${style.fontWeight} ${primarySize}px ${fontStack}`;
+      const boxW = Math.min(w - 16, Math.max(widestPrimary, widestSec) + padX * 2);
       ctx.fillStyle = hexToRgba(style.boxColor, style.boxOpacity);
       drawRoundedRect(ctx, (w - boxW) / 2, startY, boxW, blockH, style.boxRadius);
       ctx.fill();
@@ -172,14 +303,22 @@ export function drawSubtitleOnCanvas(
     wordLines.forEach((ln, lineIdx) => {
       const totalLineW = ln.reduce((acc, x) => acc + x.width, 0) + Math.max(0, ln.length - 1) * spaceW;
       const y = startY + padY + lineHeight * (lineIdx + 0.5);
-      // For RTL draw right-to-left; for LTR draw left-to-right
       let cursorX = rtl ? (w + totalLineW) / 2 : (w - totalLineW) / 2;
       ctx.textAlign = rtl ? 'right' : 'left';
       ctx.direction = rtl ? 'rtl' : 'ltr';
 
       for (const wd of ln) {
-        const isActive = currentTime >= wd.start - 0.05 && currentTime <= (wd.end || wd.start + 0.45) + 0.08;
+        const isActive = effTime >= wd.start - 0.04 && effTime <= wd.end + 0.06;
         ctx.save();
+        if (isActive && !style.boxEnabled) {
+          // Subtle active word highlight pill when no outer box
+          const pillPadX = Math.round(primarySize * 0.22);
+          const pillH = Math.round(primarySize * 1.18);
+          const px = rtl ? cursorX - wd.width - pillPadX : cursorX - pillPadX;
+          ctx.fillStyle = hexToRgba(style.highlightColor, 0.24);
+          drawRoundedRect(ctx, px, y - pillH / 2, wd.width + pillPadX * 2, pillH, Math.round(primarySize * 0.22));
+          ctx.fill();
+        }
         if (style.outlineWidth > 0) {
           ctx.lineJoin = 'round';
           ctx.lineWidth = Math.max(2, Math.round(style.outlineWidth * (primarySize / 34)));
@@ -197,23 +336,48 @@ export function drawSubtitleOnCanvas(
       }
     });
 
+    if (secondaryLines.length) {
+      ctx.font = `500 ${secondarySize}px ${fontStack}`;
+      ctx.textAlign = 'center';
+      ctx.direction = isRtlText(cue.secondaryText || '') ? 'rtl' : 'ltr';
+      const secStartY = startY + padY + wordLines.length * lineHeight;
+      secondaryLines.forEach((ln, idx) => {
+        const y = secStartY + secLineH * (idx + 0.5);
+        ctx.fillStyle = style.secondaryColor;
+        if (style.outlineWidth > 0) {
+          ctx.lineWidth = Math.max(2, Math.round(style.outlineWidth * 0.7));
+          ctx.strokeStyle = style.outlineColor;
+          ctx.strokeText(ln, w / 2, y);
+        }
+        ctx.fillText(ln, w / 2, y);
+      });
+    }
+
     ctx.restore();
     return;
   }
 
-  // Standard & Bilingual Layout
-  const blocks: Array<{ text: string; isSecondary: boolean }> = [];
-  if (cue.secondaryText && style.bilingualOrder === 'original-top') {
+  // Standard, Chunks, Word-by-Word, Progressive, Bilingual, and Scroll-Lines (Lyrics) layout
+  const blocks: Array<{ text: string; isSecondary: boolean; dimmed?: boolean }> = [];
+  if (displayMode === 'scroll-lines') {
+    blocks.push({ text: activePrimaryText, isSecondary: false });
+    if (nextCue && nextCue.text.trim()) {
+      blocks.push({ text: nextCue.text.trim(), isSecondary: true, dimmed: true });
+    }
+  } else if (cue.secondaryText && style.bilingualOrder === 'original-top') {
     blocks.push({ text: cue.secondaryText, isSecondary: true });
-    blocks.push({ text: cue.text, isSecondary: false });
+    blocks.push({ text: activePrimaryText, isSecondary: false });
   } else {
-    blocks.push({ text: cue.text, isSecondary: false });
+    blocks.push({ text: activePrimaryText, isSecondary: false });
     if (cue.secondaryText) blocks.push({ text: cue.secondaryText, isSecondary: true });
   }
 
+  // Slightly punchier size in single-word mode
+  const effPrimarySize = displayMode === 'word-by-word' ? Math.min(88, Math.round(primarySize * 1.2)) : primarySize;
+
   const renderLines: RenderLine[] = [];
   for (const blk of blocks) {
-    const fSize = blk.isSecondary ? secondarySize : primarySize;
+    const fSize = blk.isSecondary ? secondarySize : effPrimarySize;
     const fWeight = blk.isSecondary ? 500 : style.fontWeight;
     ctx.font = `${fWeight} ${fSize}px ${fontStack}`;
     const wrapped = wrapLines(ctx, blk.text, maxWidth);
@@ -222,10 +386,11 @@ export function drawSubtitleOnCanvas(
       renderLines.push({
         text: ln,
         isSecondary: blk.isSecondary,
+        dimmed: blk.dimmed,
         rtl,
         fontSize: fSize,
         lineHeight: Math.round(fSize * 1.42),
-        color: blk.isSecondary ? style.secondaryColor : style.textColor,
+        color: blk.dimmed ? 'rgba(226, 232, 240, 0.58)' : blk.isSecondary ? style.secondaryColor : style.textColor,
       });
     }
   }
@@ -235,14 +400,19 @@ export function drawSubtitleOnCanvas(
     return;
   }
 
-  const padX = Math.round(primarySize * 0.62);
-  const padY = Math.round(primarySize * 0.36);
+  const padX = Math.round(effPrimarySize * 0.62);
+  const padY = Math.round(effPrimarySize * 0.36);
   const totalLinesH = renderLines.reduce((acc, l) => acc + l.lineHeight, 0);
   const blockH = totalLinesH + padY * 2;
-  const bottomMargin = Math.round(h * (style.yPositionPct / 100));
-  const startY = Math.max(12, Math.min(h - blockH - 12, h - blockH - bottomMargin));
+  const startY = Math.max(12, Math.min(h - blockH - 12, h - blockH - bottomMargin)) + anim.offsetY;
 
-  // Measure widest line for unified box
+  if (anim.scale !== 1) {
+    const cy = startY + blockH / 2;
+    ctx.translate(w / 2, cy);
+    ctx.scale(anim.scale, anim.scale);
+    ctx.translate(-w / 2, -cy);
+  }
+
   let widest = 0;
   for (const l of renderLines) {
     ctx.font = `${l.isSecondary ? 500 : style.fontWeight} ${l.fontSize}px ${fontStack}`;
@@ -266,7 +436,7 @@ export function drawSubtitleOnCanvas(
     ctx.font = `${l.isSecondary ? 500 : style.fontWeight} ${l.fontSize}px ${fontStack}`;
     ctx.direction = l.rtl ? 'rtl' : 'ltr';
 
-    if (style.boxEnabled && style.preset === 'reels') {
+    if (style.boxEnabled && style.preset === 'reels' && !l.dimmed) {
       const tw = ctx.measureText(l.text).width;
       const pillW = Math.min(w - 16, tw + padX * 1.6);
       const pillH = l.lineHeight * 0.92;
@@ -276,7 +446,7 @@ export function drawSubtitleOnCanvas(
     }
 
     ctx.save();
-    if (style.outlineWidth > 0) {
+    if (style.outlineWidth > 0 && !l.dimmed) {
       ctx.lineJoin = 'round';
       ctx.lineWidth = Math.max(2, Math.round(style.outlineWidth * (l.fontSize / 36)));
       ctx.strokeStyle = style.outlineColor;
@@ -286,7 +456,7 @@ export function drawSubtitleOnCanvas(
       ctx.shadowBlur = style.shadowBlur;
     }
     ctx.fillStyle = l.color;
-    if (style.outlineWidth > 0) {
+    if (style.outlineWidth > 0 && !l.dimmed) {
       ctx.strokeText(l.text, w / 2, yCenter);
     }
     ctx.fillText(l.text, w / 2, yCenter);
@@ -324,7 +494,6 @@ function drawVideoFrameFitted(
   const vw = video.videoWidth || canvasW;
   const vh = video.videoHeight || canvasH;
 
-  // Draw blurred darkened background fill (classic Reels / TikTok horizontal-to-vertical look)
   const coverScale = Math.max(canvasW / vw, canvasH / vh);
   const bgW = vw * coverScale;
   const bgH = vh * coverScale;
@@ -333,7 +502,6 @@ function drawVideoFrameFitted(
   ctx.drawImage(video, (canvasW - bgW) / 2, (canvasH - bgH) / 2, bgW, bgH);
   ctx.restore();
 
-  // Draw crisp foreground fitted cleanly inside canvas
   const containScale = Math.min(canvasW / vw, canvasH / vh);
   const fgW = vw * containScale;
   const fgH = vh * containScale;
@@ -428,8 +596,10 @@ export async function burnSubtitlesToVideo(
       if (video.paused || video.ended || options.signal?.aborted) return;
       drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
       const t = video.currentTime;
-      const cue = cues.find((c) => t >= c.start - 0.04 && t <= c.end + 0.06) || null;
-      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style);
+      const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
+      const cue = cueIdx >= 0 ? cues[cueIdx] : null;
+      const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
+      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue);
       options.onProgress?.(Math.min(0.99, t / duration), t, duration);
       rafId = requestAnimationFrame(renderLoop);
     };

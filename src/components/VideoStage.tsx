@@ -10,7 +10,13 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { AspectRatioMode, SubtitleCue, SubtitleStyleConfig } from '../types';
+import {
+  type AspectRatioMode,
+  DISPLAY_MODE_OPTIONS,
+  type SubtitleCue,
+  type SubtitleDisplayMode,
+  type SubtitleStyleConfig,
+} from '../types';
 import { analyzeCueQuality, formatShortTime } from '../subtitles/formats';
 import { drawSubtitleOnCanvas } from '../subtitles/hardsub';
 
@@ -27,6 +33,7 @@ interface VideoStageProps {
   onDurationChange: (d: number) => void;
   onSelectCue: (cueId: number) => void;
   onAttachVideo: (file: File) => void;
+  onChangeDisplayMode: (mode: SubtitleDisplayMode) => void;
   videoRef: React.RefObject<HTMLVideoElement | null>;
 }
 
@@ -45,6 +52,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   onDurationChange,
   onSelectCue,
   onAttachVideo,
+  onChangeDisplayMode,
   videoRef,
 }) => {
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -93,10 +101,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
           const t = vid ? vid.currentTime : currentTime;
-          const liveCue = cues.find((c) => t >= c.start - 0.04 && t <= c.end + 0.06) || null;
-          // Show selected cue as preview when paused so users see style edits instantly
+          const liveIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
+          const liveCue = liveIdx >= 0 ? cues[liveIdx] : null;
           const cueToShow = playing ? liveCue : liveCue || previewCue;
-          drawSubtitleOnCanvas(ctx, w, h, cueToShow, t, style);
+          const cueIdx = cueToShow ? cues.findIndex((c) => c.id === cueToShow.id) : -1;
+          const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
+          drawSubtitleOnCanvas(ctx, w, h, cueToShow, t, style, nextCue);
         }
       }
       if (playing) {
@@ -275,6 +285,24 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               تعویض ویدیو
             </button>
           )}
+        </div>
+      </div>
+
+      {/* Quick Display Mode Bar */}
+      <div className="display-mode-strip">
+        <span className="display-mode-label">نوع نمایش:</span>
+        <div className="display-mode-pills">
+          {DISPLAY_MODE_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              className={`pill-btn ${(style.displayMode || 'full') === opt.id ? 'active' : ''}`}
+              title={opt.desc}
+              onClick={() => onChangeDisplayMode(opt.id)}
+            >
+              {opt.shortLabel}
+            </button>
+          ))}
         </div>
       </div>
 

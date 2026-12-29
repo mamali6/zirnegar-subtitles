@@ -34,12 +34,26 @@ export interface DownloadProgress {
 }
 
 export type StylePresetId = 'cinema' | 'box' | 'reels' | 'karaoke' | 'bilingual' | 'minimal';
+export type SubtitleDisplayMode = 'full' | 'chunks' | 'word-by-word' | 'progressive' | 'karaoke' | 'scroll-lines';
+export type SubtitleAnimation = 'none' | 'fade' | 'pop' | 'slide';
 export type AspectRatioMode = 'original' | '9:16' | '1:1' | '16:9';
 export type FontFamilyChoice = 'Vazirmatn' | 'system-ui' | 'Georgia' | 'monospace';
 export type BilingualOrder = 'translated-top' | 'original-top';
 
+export const DISPLAY_MODE_OPTIONS: Array<{ id: SubtitleDisplayMode; label: string; shortLabel: string; desc: string }> = [
+  { id: 'full', label: 'جمله کامل (کلاسیک)', shortLabel: 'کامل', desc: 'نمایش کل جمله زیرنویس به صورت یکجا' },
+  { id: 'chunks', label: 'تکه‌تکه (۲ تا ۴ کلمه‌ای)', shortLabel: 'تکه‌تکه', desc: 'نمایش پیاپی تکه‌های کوتاه ۲ تا ۴ کلمه‌ای (عالی برای ریلز و شورتس)' },
+  { id: 'word-by-word', label: 'تک‌کلمه‌ای (پاپ سریع)', shortLabel: 'تک‌کلمه', desc: 'هر کلمه به‌تنهایی و همگام با گوینده نمایش داده می‌شود' },
+  { id: 'progressive', label: 'تایپی / انباشتی', shortLabel: 'تایپی', desc: 'کلمات یکی‌یکی ظاهر می‌شوند و تا پایان جمله روی صفحه می‌مانند' },
+  { id: 'karaoke', label: 'کارائوکه (هایلایت کلمه)', shortLabel: 'کارائوکه', desc: 'جمله کامل نمایش داده می‌شود و کلمه فعال رنگی می‌شود' },
+  { id: 'scroll-lines', label: 'دولاین لیریکس (خط بعدی)', shortLabel: 'لیریکس', desc: 'خط فعلی پررنگ و پیش‌نمایش محو خط بعدی زیر آن' },
+];
+
 export interface SubtitleStyleConfig {
   preset: StylePresetId;
+  displayMode: SubtitleDisplayMode;
+  chunkWordCount: number; // 2, 3, or 4 words per chunk in 'chunks' mode
+  animation: SubtitleAnimation;
   fontFamily: FontFamilyChoice;
   fontSizePct: number; // 2.5 to 8.0 (% of min(w,h))
   fontWeight: 500 | 700 | 800;
@@ -82,6 +96,9 @@ export interface SubtitleProject {
 
 export const DEFAULT_STYLE_CONFIG: SubtitleStyleConfig = {
   preset: 'box',
+  displayMode: 'full',
+  chunkWordCount: 3,
+  animation: 'fade',
   fontFamily: 'Vazirmatn',
   fontSizePct: 4.5,
   fontWeight: 700,
@@ -146,6 +163,9 @@ export const STYLE_PRESETS: Record<StylePresetId, { label: string; desc: string;
     desc: 'بزرگ، کپسولی و پرانرژی برای اینستاگرام و یوتیوب شورتس',
     patch: {
       preset: 'reels',
+      displayMode: 'chunks',
+      chunkWordCount: 3,
+      animation: 'pop',
       fontSizePct: 5.8,
       fontWeight: 800,
       textColor: '#ffffff',
@@ -167,6 +187,8 @@ export const STYLE_PRESETS: Record<StylePresetId, { label: string; desc: string;
     desc: 'هایلایت زندهٔ کلمه‌ای که هم‌اکنون در حال بیان است',
     patch: {
       preset: 'karaoke',
+      displayMode: 'karaoke',
+      animation: 'none',
       fontSizePct: 6.0,
       fontWeight: 800,
       textColor: '#ffffff',

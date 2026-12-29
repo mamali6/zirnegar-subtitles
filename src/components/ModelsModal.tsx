@@ -6,11 +6,12 @@ import { tinyASREngine } from '../engine/tinyasrEngine';
 import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
 
 interface ModelsModalProps {
+  downloadProgress: DownloadProgress | null;
   onClose: () => void;
   onDownloadProgress: (p: DownloadProgress | null) => void;
 }
 
-export const ModelsModal: React.FC<ModelsModalProps> = ({ onClose, onDownloadProgress }) => {
+export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onClose, onDownloadProgress }) => {
   const [cachedAsr, setCachedAsr] = useState<string[]>([]);
   const [enFaReady, setEnFaReady] = useState(false);
   const [busyKey, setBusyKey] = useState('');
@@ -79,6 +80,29 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ onClose, onDownloadPro
         </div>
 
         <div className="modal-content">
+          {downloadProgress && (
+            <div className="progress-banner">
+              <div className="progress-row">
+                <span>
+                  {downloadProgress.phase === 'downloading' ? 'در حال دانلود پرسرعت (تکه‌ای و قابل ادامه):' : 'در حال بارگذاری در حافظه:'}{' '}
+                  <strong>{downloadProgress.modelName}</strong>
+                </span>
+                <strong>
+                  {(downloadProgress.loaded / 1e6).toFixed(1)} / {(downloadProgress.total / 1e6).toFixed(1)} MB (
+                  {Math.min(100, Math.round((downloadProgress.loaded / Math.max(1, downloadProgress.total)) * 100))}٪)
+                </strong>
+              </div>
+              <div className="progress-track">
+                <div
+                  className="progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.round((downloadProgress.loaded / Math.max(1, downloadProgress.total)) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="section-card">
             <div className="section-head compact">
               <Languages size={16} />

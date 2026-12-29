@@ -1,4 +1,4 @@
-const APP_CACHE = 'zirnegar-app-v2';
+const APP_CACHE = 'zirnegar-app-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -83,7 +83,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/models/') || url.pathname.startsWith('/translate-models/')) return;
+  if (url.pathname.startsWith('/models/') || url.pathname.startsWith('/translate-models/') || url.pathname.startsWith('/cdn-models/')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(
