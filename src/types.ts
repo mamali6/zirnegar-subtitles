@@ -14,7 +14,19 @@ export interface SubtitleCue {
   secondaryText?: string;
   /** Optional word timings for Reels/Karaoke word-by-word highlight */
   words?: TranscriptWord[];
+  /** Optional speaker tag for multi-speaker color & dialog styling */
+  speaker?: '1' | '2' | '3';
+  /** Optional per-cue color override */
+  customColor?: string;
+  /** Optional per-cue vertical override (e.g. move to top to avoid lower-third text) */
+  customYPos?: 'top' | 'bottom';
 }
+
+export const SPEAKER_COLORS: Record<'1' | '2' | '3', { label: string; color: string }> = {
+  '1': { label: 'گوینده ۱', color: '#ffffff' },
+  '2': { label: 'گوینده ۲', color: '#38bdf8' },
+  '3': { label: 'گوینده ۳', color: '#4ade80' },
+};
 
 export interface ModelSpec {
   file: string;
@@ -37,8 +49,19 @@ export type StylePresetId = 'cinema' | 'box' | 'reels' | 'karaoke' | 'bilingual'
 export type SubtitleDisplayMode = 'full' | 'chunks' | 'word-by-word' | 'progressive' | 'karaoke' | 'scroll-lines';
 export type SubtitleAnimation = 'none' | 'fade' | 'pop' | 'slide';
 export type AspectRatioMode = 'original' | '9:16' | '1:1' | '16:9';
-export type FontFamilyChoice = 'Vazirmatn' | 'system-ui' | 'Georgia' | 'monospace';
+export type FontFamilyChoice = string;
 export type BilingualOrder = 'translated-top' | 'original-top';
+
+export const BUILTIN_FONTS: Array<{ family: string; label: string }> = [
+  { family: 'Vazirmatn', label: 'وزیرمتن (استاندارد و خوانا)' },
+  { family: 'Lalezar', label: 'لاله‌زار (تیتر درشت — ریلز/شورتس)' },
+  { family: 'Sahel', label: 'ساحل (مدرن و نرم)' },
+  { family: 'BalooBhaijaan2', label: 'بالو (گرد و پرانرژی)' },
+  { family: 'NotoNaskhArabic', label: 'نسخ (کلاسیک سینمایی)' },
+  { family: 'system-ui', label: 'فونت سیستم' },
+  { family: 'Georgia', label: 'سریف انگلیسی (Georgia)' },
+  { family: 'monospace', label: 'تایپ‌رایتر (Monospace)' },
+];
 
 export const DISPLAY_MODE_OPTIONS: Array<{ id: SubtitleDisplayMode; label: string; shortLabel: string; desc: string }> = [
   { id: 'full', label: 'جمله کامل (کلاسیک)', shortLabel: 'کامل', desc: 'نمایش کل جمله زیرنویس به صورت یکجا' },

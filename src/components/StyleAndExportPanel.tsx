@@ -1,22 +1,27 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileCode2,
   FileText,
   Film,
   Languages,
   Palette,
+  Scissors,
   Sparkles,
   StopCircle,
+  Trash2,
+  Upload,
   Video,
+  Zap,
 } from 'lucide-react';
 import {
   type AspectRatioMode,
+  BUILTIN_FONTS,
   DISPLAY_MODE_OPTIONS,
   type DownloadProgress,
-  type FontFamilyChoice,
   STYLE_PRESETS,
   type StylePresetId,
   type SubtitleAnimation,
@@ -24,10 +29,17 @@ import {
   type SubtitleProject,
   type SubtitleStyleConfig,
 } from '../types';
-import { cuesToAss, cuesToPlainText, cuesToSrt, cuesToVtt } from '../subtitles/formats';
-import { burnSubtitlesToVideo, type HardsubBitrate } from '../subtitles/hardsub';
+import { cuesToAss, cuesToPlainText, cuesToSrt, cuesToVtt, formatShortTime } from '../subtitles/formats';
+import {
+  burnSubtitlesToVideo,
+  type HardsubBitrate,
+  type HardsubEngineMode,
+  isWebCodecsMp4Supported,
+} from '../subtitles/hardsub';
 import { normalizeTranslateLang, TRANSLATE_LANGS } from '../translate/languages';
+import { loadGlossary } from '../translate/glossary';
 import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
+import { addCustomFontFile, deleteCustomFont, listAndLoadCustomFonts } from '../utils/customFonts';
 import { downloadBlobSmart, downloadTextSmart } from '../utils/fileDownload';
 import { acquireWakeLock } from '../utils/wakeLock';
 
@@ -35,7 +47,11 @@ interface StyleAndExportPanelProps {
   mode: 'style' | 'export';
   project: SubtitleProject;
   mediaBlob: Blob | null;
+  currentTime: number;
   aspectRatio: AspectRatioMode;
+  trimStartSec: number;
+  trimEndSec: number;
+  onTrimChange: (start: number, end: number) => void;
   onAspectRatioChange: (a: AspectRatioMode) => void;
   onUpdateStyle: (patch: Partial<SubtitleStyleConfig>) => void;
   onTranslatedForBurn: (cues: SubtitleCue[], originalCues: SubtitleCue[], tgtLang: string, bilingual: boolean) => void;
@@ -46,7 +62,11 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   mode,
   project,
   mediaBlob,
+  currentTime,
   aspectRatio,
+  trimStartSec,
+  trimEndSec,
+  onTrimChange,
   onAspectRatioChange,
   onUpdateStyle,
   onTranslatedForBurn,
@@ -59,13 +79,23 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   );
   const [burnTargetLang, setBurnTargetLang] = useState(srcLang === 'fa' ? 'en' : 'fa');
   const [bitrate, setBitrate] = useState<HardsubBitrate>('standard');
+  const [engineMode, setEngineMode] = useState<HardsubEngineMode>(
+    isWebCodecsMp4Supported() ? 'auto-mp4' : 'compat'
+  );
+  const [bidiFix, setBidiFix] = useState(true);
   const [burning, setBurning] = useState(false);
   const [burnStage, setBurnStage] = useState('');
   const [burnRatio, setBurnRatio] = useState(0);
   const [burnError, setBurnError] = useState('');
   const [copied, setCopied] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
+  const [customFonts, setCustomFonts] = useState<Array<{ id: string; family: string; fileName: string }>>([]);
+  const fontInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    listAndLoadCustomFonts().then(setCustomFonts).catch(() => {});
+  }, []);
 
   const safeBaseName = (project.title || 'zirnegar-subtitle')
     .replace(/\.[^.]+$/, '')
@@ -74,20 +104,39 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
   const flashSaved = (msg: string) => {
     setSavedMsg(msg);
-    setTimeout(() => setSavedMsg(''), 3500);
+    setTimeout(() => setSavedMsg(''), 3600);
+  };
+
+  const handleUploadFont = async (file: File) => {
+    try {
+      const rec = await addCustomFontFile(file);
+      setCustomFonts((prev) => [...prev, rec]);
+      onUpdateStyle({ fontFamily: rec.family });
+      flashSaved(`فونت «${rec.fileName}» اضافه و فعال شد!`);
+    } catch {
+      flashSaved('خطا در خواندن فایل فونت (فرمت TTF / OTF / WOFF2 معتبر انتخاب کنید).');
+    }
   };
 
   const handleExportText = async (ext: 'srt' | 'vtt' | 'ass' | 'txt' | 'txt-ts') => {
     if (!project.cues.length) return;
     if (ext === 'srt') {
-      await downloadTextSmart(cuesToSrt(project.cues, style.bilingualOrder), `${safeBaseName}.srt`, 'application/x-subrip;charset=utf-8');
-      flashSaved('فایل SRT ذخیره شد.');
+      await downloadTextSmart(
+        cuesToSrt(project.cues, style.bilingualOrder, bidiFix),
+        `${safeBaseName}.srt`,
+        'application/x-subrip;charset=utf-8'
+      );
+      flashSaved('فایل SRT (سازگار با VLC، تلویزیون و پریمیر) ذخیره شد.');
     } else if (ext === 'vtt') {
-      await downloadTextSmart(cuesToVtt(project.cues, style.bilingualOrder), `${safeBaseName}.vtt`, 'text/vtt;charset=utf-8');
+      await downloadTextSmart(
+        cuesToVtt(project.cues, style.bilingualOrder, bidiFix),
+        `${safeBaseName}.vtt`,
+        'text/vtt;charset=utf-8'
+      );
       flashSaved('فایل WebVTT ذخیره شد.');
     } else if (ext === 'ass') {
       await downloadTextSmart(cuesToAss(project.cues, style, project.title), `${safeBaseName}.ass`, 'text/plain;charset=utf-8');
-      flashSaved('فایل ASS (همراه با فونت و استایل کامل) ذخیره شد.');
+      flashSaved('فایل ASS (با حفظ فونت، رنگ و گوینده‌ها) ذخیره شد.');
     } else if (ext === 'txt') {
       await downloadTextSmart('\uFEFF' + cuesToPlainText(project.cues, false), `${safeBaseName}.txt`, 'text/plain;charset=utf-8');
       flashSaved('متن ساده ذخیره شد.');
@@ -98,9 +147,22 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   };
 
   const handleCopySrt = async () => {
-    await navigator.clipboard.writeText(cuesToSrt(project.cues, style.bilingualOrder).replace(/^\uFEFF/, ''));
+    await navigator.clipboard.writeText(cuesToSrt(project.cues, style.bilingualOrder, bidiFix).replace(/^\uFEFF/, ''));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleSendToAvanegar = async () => {
+    const plain = cuesToPlainText(project.cues, false);
+    if (!plain.trim()) return;
+    try {
+      await navigator.clipboard.writeText(plain);
+    } catch {
+      // ignore
+    }
+    const encoded = encodeURIComponent(plain.slice(0, 1800));
+    window.open(`https://avanegar-tinyasr.dffdsasdasdas.workers.dev/?importText=${encoded}`, '_blank', 'noopener');
+    flashSaved('متن زیرنویس کپی شد و در آوانگار باز شد.');
   };
 
   const handleStartHardsub = async () => {
@@ -123,12 +185,12 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
     try {
       let cuesToBurn = project.cues;
 
-      // Optional Stage 1: Translate before burn
       if (burnTranslateMode !== 'none' && srcLang !== burnTargetLang) {
         const baseCues = project.originalCues?.length ? project.originalCues : project.cues;
         setBurnStage('مرحله ۱ از ۲ — ترجمه آفلاین زیرنویس با TinyTranslate...');
         cuesToBurn = await tinyTranslateEngine.translateSubtitles(baseCues, srcLang, burnTargetLang, {
           bilingual: burnTranslateMode === 'bilingual',
+          glossary: loadGlossary(),
           signal: ac.signal,
           onDownload: (p) => onDownloadProgress(p),
           onProgress: (done, total) => setBurnRatio((done / Math.max(1, total)) * 0.35),
@@ -137,13 +199,6 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         onTranslatedForBurn(cuesToBurn, baseCues, burnTargetLang, burnTranslateMode === 'bilingual');
       }
 
-      // Stage 2: Render Hardsub Video
-      setBurnStage(
-        burnTranslateMode !== 'none' && srcLang !== burnTargetLang
-          ? 'مرحله ۲ از ۲ — چسباندن زیرنویس روی فریم‌های ویدیو...'
-          : 'در حال چسباندن زیرنویس و صدا روی ویدیو...'
-      );
-
       const baseOffset = burnTranslateMode !== 'none' && srcLang !== burnTargetLang ? 0.35 : 0;
       const weight = 1 - baseOffset;
 
@@ -151,8 +206,16 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         style,
         aspectRatio,
         bitrate,
+        engineMode,
+        trimStartSec,
+        trimEndSec: trimEndSec > 0 ? trimEndSec : undefined,
         signal: ac.signal,
-        onProgress: (ratio) => setBurnRatio(baseOffset + ratio * weight),
+        onProgress: (ratio, _cur, _tot, eng) => {
+          setBurnStage(
+            `در حال ساخت ویدیوی زیرنویس‌دار (${eng || 'Hardsub'})...`
+          );
+          setBurnRatio(baseOffset + ratio * weight);
+        },
       });
 
       const suffix = aspectRatio !== 'original' ? `-${aspectRatio.replace(':', 'x')}` : '';
@@ -253,7 +316,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
-            <h3>تنظیمات دقیق فونت، رنگ و جایگاه</h3>
+            <h3>فونت فارسی، آپلود فونت دلخواه، رنگ و جایگاه</h3>
           </div>
 
           <div className="form-grid-2">
@@ -261,12 +324,24 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               <span>فونت زیرنویس</span>
               <select
                 value={style.fontFamily}
-                onChange={(e) => onUpdateStyle({ fontFamily: e.target.value as FontFamilyChoice })}
+                onChange={(e) => onUpdateStyle({ fontFamily: e.target.value })}
               >
-                <option value="Vazirmatn">وزیرمتن (پیشنهادی فارسی)</option>
-                <option value="system-ui">فونت سیستم</option>
-                <option value="Georgia">سریف (سینمایی)</option>
-                <option value="monospace">مونواسپیس (تایپ‌رایتر)</option>
+                <optgroup label="فونت‌های فارسی آفلاین">
+                  {BUILTIN_FONTS.map((f) => (
+                    <option key={f.family} value={f.family}>
+                      {f.label}
+                    </option>
+                  ))}
+                </optgroup>
+                {customFonts.length > 0 && (
+                  <optgroup label="فونت‌های آپلودی شما">
+                    {customFonts.map((cf) => (
+                      <option key={cf.id} value={cf.family}>
+                        {cf.fileName}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </label>
 
@@ -282,6 +357,39 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               </select>
             </label>
           </div>
+
+          <div className="btn-row wrap">
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => fontInputRef.current?.click()}>
+              <Upload size={13} />
+              آپلود فونت دلخواه (.ttf / .woff2 / .otf)
+            </button>
+            {customFonts.map((cf) => (
+              <span key={cf.id} className="glossary-chip">
+                {cf.fileName}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteCustomFont(cf.id);
+                    setCustomFonts((prev) => prev.filter((x) => x.id !== cf.id));
+                    if (style.fontFamily === cf.family) onUpdateStyle({ fontFamily: 'Vazirmatn' });
+                  }}
+                >
+                  <Trash2 size={11} />
+                </button>
+              </span>
+            ))}
+          </div>
+          <input
+            ref={fontInputRef}
+            type="file"
+            accept=".ttf,.otf,.woff,.woff2"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleUploadFont(f);
+              e.target.value = '';
+            }}
+          />
 
           <label className="range-field">
             <div>
@@ -396,7 +504,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 checked={style.karaokeHighlight}
                 onChange={(e) => onUpdateStyle({ karaokeHighlight: e.target.checked })}
               />
-              <span>هایلایت کلمه‌به‌کلمه (کارائوکه)</span>
+              <span>هایلایت کلمه فعال (کارائوکه)</span>
             </label>
           </div>
 
@@ -434,7 +542,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </div>
           )}
 
-          {style.karaokeHighlight && (
+          {(style.karaokeHighlight || style.displayMode === 'karaoke') && (
             <div className="color-row">
               <label className="color-chip">
                 <span>رنگ کلمه فعال (کارائوکه)</span>
@@ -482,25 +590,66 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </label>
           </div>
         </div>
+
+        {savedMsg && <div className="inline-toast success">{savedMsg}</div>}
       </div>
     );
   }
 
   // Export & Hardsub Panel
+  const maxDur = Math.max(1, project.durationSec || 60);
+  const effEnd = trimEndSec > 0 ? trimEndSec : maxDur;
+
   return (
     <div className="panel-body">
-      {/* Hardsub Video Renderer */}
       <div className="section-card highlight-card">
         <div className="section-head">
           <Video size={18} />
           <div>
             <h3>چسباندن دائمی زیرنویس روی ویدیو (Hardsub آفلاین)</h3>
-            <p>با همان فونت، رنگ، استایل و واترمارکی که روی پیش‌نمایش می‌بینید مستقیم خروجی ویدیو بگیرید.</p>
+            <p>پشتیبانی از موتور سریع WebCodecs با خروجی MP4 واقعی (H.264+AAC) و برش بازهٔ دلخواه.</p>
           </div>
         </div>
 
+        {/* Trim Video Range */}
+        {project.isVideo && project.durationSec > 1 && (
+          <div className="trim-box">
+            <div className="progress-meta">
+              <span>
+                <Scissors size={13} style={{ verticalAlign: 'middle' }} /> برش بازهٔ خروجی (Trim):
+              </span>
+              <strong dir="ltr">
+                {formatShortTime(trimStartSec)} → {formatShortTime(effEnd)} ({formatShortTime(Math.max(0, effEnd - trimStartSec))})
+              </strong>
+            </div>
+            <div className="btn-row wrap">
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => onTrimChange(Number(currentTime.toFixed(1)), Math.max(currentTime + 1, effEnd))}
+              >
+                شروع برش = الان ({formatShortTime(currentTime)})
+              </button>
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => onTrimChange(Math.min(trimStartSec, Math.max(0, currentTime - 1)), Number(currentTime.toFixed(1)))}
+              >
+                پایان برش = الان
+              </button>
+              {(trimStartSec > 0 || (trimEndSec > 0 && trimEndSec < maxDur)) && (
+                <button type="button" className="pill-btn" onClick={() => onTrimChange(0, 0)}>
+                  کل ویدیو
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="field">
-          <span><Languages size={13} style={{ verticalAlign: 'middle' }} /> ترجمه قبل از چسباندن (اختیاری)</span>
+          <span>
+            <Languages size={13} style={{ verticalAlign: 'middle' }} /> ترجمه قبل از چسباندن (اختیاری)
+          </span>
           <select
             value={burnTranslateMode}
             onChange={(e) => setBurnTranslateMode(e.target.value as 'none' | 'translate' | 'bilingual')}
@@ -527,6 +676,22 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
         <div className="form-grid-2">
           <label className="field">
+            <span>
+              <Zap size={12} style={{ verticalAlign: 'middle' }} /> موتور رندر ویدیو
+            </span>
+            <select
+              value={engineMode}
+              onChange={(e) => setEngineMode(e.target.value as HardsubEngineMode)}
+              disabled={burning}
+            >
+              <option value="auto-mp4" disabled={!isWebCodecsMp4Supported()}>
+                رندر سریع MP4 واقعی (WebCodecs H.264)
+              </option>
+              <option value="compat">رندر سازگار لحظه‌ای (MediaRecorder)</option>
+            </select>
+          </label>
+
+          <label className="field">
             <span>نسبت تصویر خروجی</span>
             <select
               value={aspectRatio}
@@ -539,16 +704,16 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               <option value="16:9">افقی 16:9 (یوتیوب)</option>
             </select>
           </label>
-
-          <label className="field">
-            <span>کیفیت کدگذاری ویدیو</span>
-            <select value={bitrate} onChange={(e) => setBitrate(e.target.value as HardsubBitrate)} disabled={burning}>
-              <option value="compact">فشرده — حجم کم (2 Mbps)</option>
-              <option value="standard">استاندارد — متعادل (4 Mbps)</option>
-              <option value="high">عالی — کیفیت بالا (8 Mbps)</option>
-            </select>
-          </label>
         </div>
+
+        <label className="field">
+          <span>کیفیت کدگذاری ویدیو</span>
+          <select value={bitrate} onChange={(e) => setBitrate(e.target.value as HardsubBitrate)} disabled={burning}>
+            <option value="compact">فشرده — حجم کم (2 Mbps)</option>
+            <option value="standard">استاندارد — متعادل (4 Mbps)</option>
+            <option value="high">عالی — کیفیت بالا (8 Mbps)</option>
+          </select>
+        </label>
 
         {burning && (
           <div className="progress-box">
@@ -590,8 +755,13 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
       <div className="section-card">
         <div className="section-head compact">
           <Download size={16} />
-          <h3>خروجی فایل زیرنویس (مناسب VLC، پریمیر، یوتیوب و...)</h3>
+          <h3>خروجی فایل زیرنویس (VLC، تلویزیون، پریمیر، یوتیوب)</h3>
         </div>
+
+        <label className="switch-label">
+          <input type="checkbox" checked={bidiFix} onChange={(e) => setBidiFix(e.target.checked)} />
+          <span>اصلاح خودکار راست‌به‌چپ (BiDi / RLM) برای ترکیب فارسی و انگلیسی در VLC و تلویزیون</span>
+        </label>
 
         <div className="export-grid">
           <button type="button" className="export-tile" onClick={() => handleExportText('srt')}>
@@ -603,7 +773,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           <button type="button" className="export-tile" onClick={() => handleExportText('ass')}>
             <FileCode2 size={18} />
             <strong>فایل ASS استایل‌دار</strong>
-            <span>حفظ فونت، رنگ، کادر و دوزبانه</span>
+            <span>حفظ فونت، رنگ، کادر و گوینده‌ها</span>
           </button>
 
           <button type="button" className="export-tile" onClick={() => handleExportText('vtt')}>
@@ -619,13 +789,17 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           </button>
         </div>
 
-        <div className="btn-row wrap" style={{ marginTop: 10 }}>
-          <button type="button" className="btn btn-sm" onClick={() => handleExportText('txt')}>
+        <div className="btn-row wrap" style={{ marginTop: 8 }}>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => handleExportText('txt')}>
             دانلود متن ساده (.txt)
           </button>
-          <button type="button" className="btn btn-sm" onClick={handleCopySrt}>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={handleCopySrt}>
             {copied ? <Check size={14} /> : <Copy size={14} />}
             {copied ? 'کپی شد!' : 'کپی متن SRT'}
+          </button>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={handleSendToAvanegar}>
+            <ExternalLink size={14} />
+            ارسال متن به آوانگار
           </button>
         </div>
       </div>

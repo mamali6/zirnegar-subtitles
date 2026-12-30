@@ -1,16 +1,24 @@
 // 100% Client-Side Offline Pro Hardsub Video Renderer
-// Supports 6 Display Modes (Full, Chunk-by-Chunk, Word-by-Word, Progressive/Typewriter, Karaoke, Lyrics Scroll),
-// Entrance Animations (None, Fade, Pop, Slide), Bilingual 2-color layout, Aspect Ratio Conversion, & Watermark.
+// Features:
+// - Fast Real MP4 WebCodecs Engine (H.264 + AAC via mp4-muxer, faster than real-time, playable everywhere!)
+// - Universal MediaRecorder fallback
+// - Trim Start / Trim End range export
+// - 6 Display Modes + Entrance Animations + Per-Cue Speaker/Color/Top override + Aspect Ratio + Watermark
 
-import type { AspectRatioMode, SubtitleCue, SubtitleStyleConfig, TranscriptWord } from '../types';
+import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
+import { type AspectRatioMode, SPEAKER_COLORS, type SubtitleCue, type SubtitleStyleConfig, type TranscriptWord } from '../types';
 
 export type HardsubBitrate = 'compact' | 'standard' | 'high';
+export type HardsubEngineMode = 'auto-mp4' | 'compat';
 
 export interface HardsubRenderOptions {
   style: SubtitleStyleConfig;
   aspectRatio: AspectRatioMode;
   bitrate: HardsubBitrate;
-  onProgress?: (ratio: number, currentSec: number, totalSec: number) => void;
+  engineMode?: HardsubEngineMode;
+  trimStartSec?: number;
+  trimEndSec?: number;
+  onProgress?: (ratio: number, currentSec: number, totalSec: number, engineLabel?: string) => void;
   signal?: AbortSignal;
 }
 
@@ -18,6 +26,10 @@ interface TimedWord {
   text: string;
   start: number;
   end: number;
+}
+
+export function isWebCodecsMp4Supported(): boolean {
+  return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined';
 }
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -81,18 +93,12 @@ function isRtlText(text: string): boolean {
   return /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
 }
 
-/**
- * Returns word-level timings for a cue's primary text.
- * Uses real TinyASR word timestamps when they match the current text, or generates smooth
- * character-weighted proportional timings for translated subtitles & imported SRT files!
- */
 function getTimedWordsForCue(cue: SubtitleCue): TimedWord[] {
   const textWords = cue.text.replace(/\n+/g, ' ').trim().split(/\s+/).filter(Boolean);
   if (!textWords.length) return [];
 
   if (cue.words && cue.words.length > 0) {
     const cleanRaw = cue.words.filter((w: TranscriptWord) => w.text && w.text !== '\n' && w.text !== '\n\n');
-    // Use native ASR timings if text was not heavily replaced/translated
     if (cleanRaw.length === textWords.length) {
       return cleanRaw.map((w, i) => ({
         text: textWords[i],
@@ -102,7 +108,6 @@ function getTimedWordsForCue(cue: SubtitleCue): TimedWord[] {
     }
   }
 
-  // Smooth proportional timing based on word length (+ small base weight per word)
   const duration = Math.max(0.25, cue.end - cue.start);
   const weights = textWords.map((w) => Math.max(2, w.length + 1));
   const totalW = weights.reduce((a, b) => a + b, 0);
@@ -123,15 +128,11 @@ function computeAnimTransform(
   if (!animation || animation === 'none') return { alpha: 1, scale: 1, offsetY: 0 };
   const t = Math.max(0, Math.min(1, elapsedSec / 0.16));
   const easeOut = 1 - Math.pow(1 - t, 3);
-  if (animation === 'fade') {
-    return { alpha: easeOut, scale: 1, offsetY: 0 };
-  }
+  if (animation === 'fade') return { alpha: easeOut, scale: 1, offsetY: 0 };
   if (animation === 'pop') {
-    // Subtle springy overshoot 0.86 -> 1.03 -> 1.0
     const scale = t < 0.7 ? 0.86 + (t / 0.7) * 0.17 : 1.03 - ((t - 0.7) / 0.3) * 0.03;
     return { alpha: Math.min(1, t * 1.6), scale, offsetY: 0 };
   }
-  // 'slide'
   return { alpha: easeOut, scale: 1, offsetY: Math.round((1 - easeOut) * 18) };
 }
 
@@ -154,11 +155,11 @@ export function drawSubtitleOnCanvas(
   style: SubtitleStyleConfig,
   nextCue?: SubtitleCue | null
 ) {
-  // 1) Optional Watermark
+  // 1) Watermark
   if (style.watermarkText.trim()) {
     ctx.save();
     const wmSize = Math.max(14, Math.round(Math.min(w, h) * 0.026));
-    ctx.font = `700 ${wmSize}px ${style.fontFamily}, Vazirmatn, sans-serif`;
+    ctx.font = `700 ${wmSize}px "${style.fontFamily}", Vazirmatn, sans-serif`;
     ctx.fillStyle = `rgba(255, 255, 255, ${style.watermarkOpacity})`;
     ctx.shadowColor = 'rgba(0,0,0,0.75)';
     ctx.shadowBlur = 6;
@@ -177,14 +178,20 @@ export function drawSubtitleOnCanvas(
 
   if (!cue || !cue.text.trim()) return;
 
+  // Per-cue overrides (Speaker color, custom color, top position)
+  const effectiveTextColor =
+    cue.customColor ||
+    (cue.speaker && cue.speaker !== '1' ? SPEAKER_COLORS[cue.speaker].color : style.textColor);
+  const speakerPrefix = cue.speaker && cue.speaker !== '1' ? '- ' : '';
+  const effectiveYPct = cue.customYPos === 'top' ? 80 : cue.customYPos === 'bottom' ? 7 : style.yPositionPct;
+
   const displayMode = style.displayMode || (style.karaokeHighlight ? 'karaoke' : 'full');
   const baseDim = Math.min(w, h);
   const primarySize = Math.max(16, Math.min(82, Math.round(baseDim * (style.fontSizePct / 100))));
   const secondarySize = Math.max(14, Math.round(primarySize * 0.78));
   const maxWidth = w * (Math.max(50, Math.min(96, style.maxWidthPct)) / 100);
-  const fontStack = `${style.fontFamily}, Vazirmatn, Tahoma, system-ui, sans-serif`;
+  const fontStack = `"${style.fontFamily}", Vazirmatn, Tahoma, system-ui, sans-serif`;
 
-  // Clamp effective time inside cue range when paused on a selected cue for preview
   const effTime =
     currentTime >= cue.start - 0.05 && currentTime <= cue.end + 0.08
       ? currentTime
@@ -192,8 +199,7 @@ export function drawSubtitleOnCanvas(
 
   const timedWords = getTimedWordsForCue(cue);
 
-  // Determine active segment text & entrance timestamp depending on displayMode
-  let activePrimaryText = cue.text;
+  let activePrimaryText = `${speakerPrefix}${cue.text}`;
   let segmentStartTime = cue.start;
   let activeWordsSubset: TimedWord[] | null = null;
 
@@ -221,7 +227,7 @@ export function drawSubtitleOnCanvas(
   } else if (displayMode === 'progressive' && timedWords.length > 0) {
     const visible = timedWords.filter((wd) => wd.start <= effTime + 0.04);
     const list = visible.length > 0 ? visible : [timedWords[0]];
-    activePrimaryText = list.map((x) => x.text).join(' ');
+    activePrimaryText = `${speakerPrefix}${list.map((x) => x.text).join(' ')}`;
     segmentStartTime = list[list.length - 1].start;
     activeWordsSubset = list;
   }
@@ -231,10 +237,8 @@ export function drawSubtitleOnCanvas(
   ctx.save();
   ctx.globalAlpha = anim.alpha;
 
-  // Apply pop/slide around subtitle center
-  const bottomMargin = Math.round(h * (style.yPositionPct / 100));
+  const bottomMargin = Math.round(h * (effectiveYPct / 100));
 
-  // Karaoke mode (or Chunks with highlight when karaokeHighlight enabled)
   const useWordHighlight =
     (displayMode === 'karaoke' || (style.karaokeHighlight && displayMode === 'chunks')) &&
     timedWords.length > 0 &&
@@ -311,7 +315,6 @@ export function drawSubtitleOnCanvas(
         const isActive = effTime >= wd.start - 0.04 && effTime <= wd.end + 0.06;
         ctx.save();
         if (isActive && !style.boxEnabled) {
-          // Subtle active word highlight pill when no outer box
           const pillPadX = Math.round(primarySize * 0.22);
           const pillH = Math.round(primarySize * 1.18);
           const px = rtl ? cursorX - wd.width - pillPadX : cursorX - pillPadX;
@@ -328,7 +331,7 @@ export function drawSubtitleOnCanvas(
           ctx.shadowColor = 'rgba(0,0,0,0.88)';
           ctx.shadowBlur = style.shadowBlur;
         }
-        ctx.fillStyle = isActive ? style.highlightColor : style.textColor;
+        ctx.fillStyle = isActive ? style.highlightColor : effectiveTextColor;
         if (style.outlineWidth > 0) ctx.strokeText(wd.text, cursorX, y);
         ctx.fillText(wd.text, cursorX, y);
         ctx.restore();
@@ -357,7 +360,6 @@ export function drawSubtitleOnCanvas(
     return;
   }
 
-  // Standard, Chunks, Word-by-Word, Progressive, Bilingual, and Scroll-Lines (Lyrics) layout
   const blocks: Array<{ text: string; isSecondary: boolean; dimmed?: boolean }> = [];
   if (displayMode === 'scroll-lines') {
     blocks.push({ text: activePrimaryText, isSecondary: false });
@@ -372,7 +374,6 @@ export function drawSubtitleOnCanvas(
     if (cue.secondaryText) blocks.push({ text: cue.secondaryText, isSecondary: true });
   }
 
-  // Slightly punchier size in single-word mode
   const effPrimarySize = displayMode === 'word-by-word' ? Math.min(88, Math.round(primarySize * 1.2)) : primarySize;
 
   const renderLines: RenderLine[] = [];
@@ -390,7 +391,7 @@ export function drawSubtitleOnCanvas(
         rtl,
         fontSize: fSize,
         lineHeight: Math.round(fSize * 1.42),
-        color: blk.dimmed ? 'rgba(226, 232, 240, 0.58)' : blk.isSecondary ? style.secondaryColor : style.textColor,
+        color: blk.dimmed ? 'rgba(226, 232, 240, 0.58)' : blk.isSecondary ? style.secondaryColor : effectiveTextColor,
       });
     }
   }
@@ -508,13 +509,254 @@ function drawVideoFrameFitted(
   ctx.drawImage(video, (canvasW - fgW) / 2, (canvasH - fgH) / 2, fgW, fgH);
 }
 
+async function seekVideoPrecise(video: HTMLVideoElement, timeSec: number): Promise<void> {
+  if (Math.abs(video.currentTime - timeSec) < 0.004) return;
+  await new Promise<void>((resolve) => {
+    const onSeeked = () => {
+      video.removeEventListener('seeked', onSeeked);
+      resolve();
+    };
+    video.addEventListener('seeked', onSeeked, { once: true });
+    video.currentTime = timeSec;
+    setTimeout(() => {
+      video.removeEventListener('seeked', onSeeked);
+      resolve();
+    }, 350);
+  });
+}
+
+/**
+ * Fast Offline Real MP4 Renderer using WebCodecs (H.264 + AAC) + mp4-muxer.
+ * Produces a 100% standard MP4 playable on iOS, Instagram, Telegram & Android.
+ */
+async function burnSubtitlesWebCodecsMp4(
+  videoBlob: Blob,
+  cues: SubtitleCue[],
+  options: HardsubRenderOptions
+): Promise<{ blob: Blob; ext: string }> {
+  if (!isWebCodecsMp4Supported()) {
+    throw new Error('WEBCODECS_UNSUPPORTED');
+  }
+
+  const videoUrl = URL.createObjectURL(videoBlob);
+  const video = document.createElement('video');
+  video.src = videoUrl;
+  video.playsInline = true;
+  video.muted = true;
+  video.crossOrigin = 'anonymous';
+  video.preload = 'auto';
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject(new Error('ویدیو قابل بارگذاری نیست.'));
+    });
+
+    const fullDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+    const startSec = Math.max(0, Math.min(fullDur - 0.2, options.trimStartSec || 0));
+    const endSec =
+      options.trimEndSec && options.trimEndSec > startSec + 0.2
+        ? Math.min(fullDur, options.trimEndSec)
+        : fullDur;
+    const clipDur = Math.max(0.2, endSec - startSec);
+
+    const { w: width, h: height } = computeCanvasSize(
+      video.videoWidth || 1280,
+      video.videoHeight || 720,
+      options.aspectRatio
+    );
+
+    const fps = 25;
+    const videoBitrate = options.bitrate === 'high' ? 7_500_000 : options.bitrate === 'compact' ? 2_000_000 : 4_000_000;
+
+    // Pick supported H.264 codec profile
+    const avcCandidates = ['avc1.640028', 'avc1.4d002a', 'avc1.42001f'];
+    let chosenCodec = '';
+    for (const c of avcCandidates) {
+      const sup = await VideoEncoder.isConfigSupported({
+        codec: c,
+        width,
+        height,
+        bitrate: videoBitrate,
+        framerate: fps,
+      }).catch(() => ({ supported: false }));
+      if (sup.supported) {
+        chosenCodec = c;
+        break;
+      }
+    }
+    if (!chosenCodec) throw new Error('WEBCODECS_UNSUPPORTED');
+
+    // Decode & check AAC AudioEncoder support
+    let decodedAudio: AudioBuffer | null = null;
+    let canEncodeAudio = false;
+    if (typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
+      try {
+        const ac = new AudioContext();
+        try {
+          decodedAudio = await ac.decodeAudioData(await videoBlob.arrayBuffer());
+          const aSup = await AudioEncoder.isConfigSupported({
+            codec: 'mp4a.40.2',
+            sampleRate: decodedAudio.sampleRate,
+            numberOfChannels: Math.min(2, decodedAudio.numberOfChannels),
+            bitrate: 128_000,
+          }).catch(() => ({ supported: false }));
+          canEncodeAudio = Boolean(aSup.supported);
+        } finally {
+          await ac.close().catch(() => {});
+        }
+      } catch {
+        decodedAudio = null;
+        canEncodeAudio = false;
+      }
+    }
+
+    const audioChannels = decodedAudio ? Math.min(2, decodedAudio.numberOfChannels) : 2;
+    const target = new ArrayBufferTarget();
+    const muxer = new Muxer({
+      target,
+      video: { codec: 'avc', width, height },
+      audio: canEncodeAudio && decodedAudio ? { codec: 'aac', numberOfChannels: audioChannels, sampleRate: decodedAudio.sampleRate } : undefined,
+      fastStart: 'in-memory',
+      firstTimestampBehavior: 'offset',
+    });
+
+    let encodeErr: Error | null = null;
+    const videoEncoder = new VideoEncoder({
+      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      error: (e) => {
+        encodeErr = e instanceof Error ? e : new Error(String(e));
+      },
+    });
+    videoEncoder.configure({
+      codec: chosenCodec,
+      width,
+      height,
+      bitrate: videoBitrate,
+      framerate: fps,
+    });
+
+    let audioEncoder: AudioEncoder | null = null;
+    if (canEncodeAudio && decodedAudio) {
+      audioEncoder = new AudioEncoder({
+        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+        error: (e) => {
+          encodeErr = e instanceof Error ? e : new Error(String(e));
+        },
+      });
+      audioEncoder.configure({
+        codec: 'mp4a.40.2',
+        sampleRate: decodedAudio.sampleRate,
+        numberOfChannels: audioChannels,
+        bitrate: 128_000,
+      });
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('عدم دسترسی به Canvas 2D');
+
+    if (document.fonts?.ready) {
+      await document.fonts.ready.catch(() => {});
+    }
+
+    const totalFrames = Math.max(1, Math.ceil(clipDur * fps));
+    const frameDurationUs = Math.round(1_000_000 / fps);
+
+    for (let i = 0; i < totalFrames; i++) {
+      if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
+      if (encodeErr) throw encodeErr;
+
+      const t = Math.min(endSec, startSec + i / fps);
+      await seekVideoPrecise(video, t);
+
+      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
+      const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
+      const cue = cueIdx >= 0 ? cues[cueIdx] : null;
+      const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
+      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue);
+
+      const frame = new VideoFrame(canvas, {
+        timestamp: i * frameDurationUs,
+        duration: frameDurationUs,
+      });
+      videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+      frame.close();
+
+      if (videoEncoder.encodeQueueSize > 8) {
+        await videoEncoder.flush();
+      }
+
+      if (i % 4 === 0 || i === totalFrames - 1) {
+        options.onProgress?.(Math.min(0.92, (i + 1) / totalFrames) * 0.92, t - startSec, clipDur, 'WebCodecs MP4');
+      }
+    }
+
+    await videoEncoder.flush();
+    videoEncoder.close();
+
+    // Encode trimmed audio track in planar Float32 chunks
+    if (audioEncoder && decodedAudio) {
+      const sr = decodedAudio.sampleRate;
+      const startSample = Math.floor(startSec * sr);
+      const endSample = Math.min(decodedAudio.length, Math.floor(endSec * sr));
+      const chunkSamples = Math.min(4096, sr);
+
+      for (let pos = startSample; pos < endSample; pos += chunkSamples) {
+        if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
+        const count = Math.min(chunkSamples, endSample - pos);
+        const planar = new Float32Array(count * audioChannels);
+        for (let ch = 0; ch < audioChannels; ch++) {
+          const chData = decodedAudio.getChannelData(Math.min(ch, decodedAudio.numberOfChannels - 1));
+          planar.set(chData.subarray(pos, pos + count), ch * count);
+        }
+        const tsUs = Math.round(((pos - startSample) / sr) * 1_000_000);
+        const audioData = new AudioData({
+          format: 'f32-planar',
+          sampleRate: sr,
+          numberOfFrames: count,
+          numberOfChannels: audioChannels,
+          timestamp: tsUs,
+          data: planar,
+        });
+        audioEncoder.encode(audioData);
+        audioData.close();
+      }
+      await audioEncoder.flush();
+      audioEncoder.close();
+    }
+
+    muxer.finalize();
+    options.onProgress?.(1, clipDur, clipDur, 'WebCodecs MP4');
+    return { blob: new Blob([target.buffer], { type: 'video/mp4' }), ext: 'mp4' };
+  } finally {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(videoUrl);
+  }
+}
+
 export async function burnSubtitlesToVideo(
   videoBlob: Blob,
   cues: SubtitleCue[],
   options: HardsubRenderOptions
 ): Promise<{ blob: Blob; ext: string }> {
+  // Try Fast Real MP4 WebCodecs engine first when requested & supported
+  if ((options.engineMode || 'auto-mp4') === 'auto-mp4' && isWebCodecsMp4Supported()) {
+    try {
+      return await burnSubtitlesWebCodecsMp4(videoBlob, cues, options);
+    } catch (err) {
+      if (options.signal?.aborted) throw err;
+      // Seamless fallback to MediaRecorder if codec/device rejected WebCodecs
+      console.warn('WebCodecs MP4 fallback to MediaRecorder:', err);
+    }
+  }
+
   if (typeof MediaRecorder === 'undefined') {
-    throw new Error('مرورگر این دستگاه از ضبط ویدیو (MediaRecorder) پشتیبانی نمی‌کند.');
+    throw new Error('مرورگر این دستگاه از ضبط ویدیو پشتیبانی نمی‌کند.');
   }
 
   const videoUrl = URL.createObjectURL(videoBlob);
@@ -533,6 +775,14 @@ export async function burnSubtitlesToVideo(
       video.onloadedmetadata = () => resolve();
       video.onerror = () => reject(new Error('ویدیو برای چسباندن زیرنویس قابل بارگذاری نیست.'));
     });
+
+    const fullDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+    const startSec = Math.max(0, Math.min(fullDur - 0.2, options.trimStartSec || 0));
+    const endSec =
+      options.trimEndSec && options.trimEndSec > startSec + 0.2
+        ? Math.min(fullDur, options.trimEndSec)
+        : fullDur;
+    const clipDur = Math.max(0.2, endSec - startSec);
 
     const { w: width, h: height } = computeCanvasSize(
       video.videoWidth || 1280,
@@ -584,42 +834,49 @@ export async function burnSubtitlesToVideo(
       recorder.onerror = (ev: any) => reject(new Error(ev?.error?.message || 'خطا در کدگذاری ویدیو'));
     });
 
-    const onAbort = () => {
-      video.pause();
-      if (recorder.state !== 'inactive') recorder.stop();
-    };
-    options.signal?.addEventListener('abort', onAbort, { once: true });
+    let finished = false;
+    let finishResolve!: () => void;
+    const finishWait = new Promise<void>((r) => {
+      finishResolve = r;
+    });
 
-    const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 1;
+    const stopNow = () => {
+      if (finished) return;
+      finished = true;
+      video.pause();
+      finishResolve();
+    };
+
+    options.signal?.addEventListener('abort', stopNow, { once: true });
 
     const renderLoop = () => {
-      if (video.paused || video.ended || options.signal?.aborted) return;
-      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
+      if (finished || video.paused || video.ended || options.signal?.aborted) return;
       const t = video.currentTime;
+      if (t >= endSec - 0.03) {
+        stopNow();
+        return;
+      }
+      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
       const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
       const cue = cueIdx >= 0 ? cues[cueIdx] : null;
       const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
       drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue);
-      options.onProgress?.(Math.min(0.99, t / duration), t, duration);
+      options.onProgress?.(Math.min(0.99, (t - startSec) / clipDur), t - startSec, clipDur, 'MediaRecorder');
       rafId = requestAnimationFrame(renderLoop);
     };
 
+    video.onended = stopNow;
     recorder.start(250);
-    video.currentTime = 0;
+    video.currentTime = startSec;
     await video.play();
     renderLoop();
 
-    await new Promise<void>((resolve) => {
-      video.onended = () => resolve();
-      if (options.signal?.aborted) resolve();
-      options.signal?.addEventListener('abort', () => resolve(), { once: true });
-    });
-
+    await finishWait;
     cancelAnimationFrame(rafId);
 
     if (!options.signal?.aborted) {
       drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
-      options.onProgress?.(1, duration, duration);
+      options.onProgress?.(1, clipDur, clipDur, 'MediaRecorder');
     }
 
     if (recorder.state !== 'inactive') {

@@ -241,21 +241,59 @@ export function buildSubtitleCues(
   return cues;
 }
 
-function formatCueCombinedText(cue: SubtitleCue, order: 'translated-top' | 'original-top' = 'translated-top'): string {
-  if (!cue.secondaryText) return cue.text;
-  return order === 'original-top' ? `${cue.secondaryText}\n${cue.text}` : `${cue.text}\n${cue.secondaryText}`;
+/**
+ * Injects Unicode BiDi control marks (RLE + RLM + PDF) on RTL lines so mixed Persian + English
+ * text and punctuation display cleanly in VLC, Smart TVs, and Adobe Premiere.
+ */
+export function applyBidiRtlFix(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      if (/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(trimmed)) {
+        // Strip existing RLE/PDF first to stay idempotent
+        const clean = trimmed.replace(/[\u202A-\u202E\u200F]/g, '');
+        return `\u202B\u200F${clean}\u200F\u202C`;
+      }
+      return line;
+    })
+    .join('\n');
 }
 
-export function cuesToSrt(cues: SubtitleCue[], order: 'translated-top' | 'original-top' = 'translated-top'): string {
+function formatCueCombinedText(
+  cue: SubtitleCue,
+  order: 'translated-top' | 'original-top' = 'translated-top',
+  bidiFix = false
+): string {
+  const prefix = cue.speaker && cue.speaker !== '1' ? '- ' : '';
+  const main = `${prefix}${cue.text}`;
+  const combined = !cue.secondaryText
+    ? main
+    : order === 'original-top'
+      ? `${cue.secondaryText}\n${main}`
+      : `${main}\n${cue.secondaryText}`;
+  return bidiFix ? applyBidiRtlFix(combined) : combined;
+}
+
+export function cuesToSrt(
+  cues: SubtitleCue[],
+  order: 'translated-top' | 'original-top' = 'translated-top',
+  bidiFix = false
+): string {
   const body = cues
-    .map((c, idx) => `${idx + 1}\r\n${formatSrtTime(c.start)} --> ${formatSrtTime(c.end)}\r\n${formatCueCombinedText(c, order)}\r\n`)
+    .map((c, idx) => `${idx + 1}\r\n${formatSrtTime(c.start)} --> ${formatSrtTime(c.end)}\r\n${formatCueCombinedText(c, order, bidiFix)}\r\n`)
     .join('\r\n');
   return '\uFEFF' + body;
 }
 
-export function cuesToVtt(cues: SubtitleCue[], order: 'translated-top' | 'original-top' = 'translated-top'): string {
+export function cuesToVtt(
+  cues: SubtitleCue[],
+  order: 'translated-top' | 'original-top' = 'translated-top',
+  bidiFix = false
+): string {
   const body = cues
-    .map((c) => `${formatVttTime(c.start)} --> ${formatVttTime(c.end)}\n${formatCueCombinedText(c, order)}\n`)
+    .map((c) => `${formatVttTime(c.start)} --> ${formatVttTime(c.end)}\n${formatCueCombinedText(c, order, bidiFix)}\n`)
     .join('\n');
   return `WEBVTT\n\n${body}`;
 }
@@ -316,7 +354,14 @@ export function cuesToAss(cues: SubtitleCue[], style: SubtitleStyleConfig, title
   for (const c of cues) {
     const start = formatAssTime(c.start);
     const end = formatAssTime(c.end);
-    const primaryTxt = c.text.replace(/\n/g, '\\N');
+    const overrideTags: string[] = [];
+    if (c.customYPos === 'top') overrideTags.push('\\an8');
+    const overrideColor =
+      c.customColor || (c.speaker === '2' ? '#38bdf8' : c.speaker === '3' ? '#4ade80' : undefined);
+    if (overrideColor) overrideTags.push(`\\c${hexToAssColor(overrideColor, 1)}`);
+    const tagPrefix = overrideTags.length ? `{${overrideTags.join('')}}` : '';
+    const spkDash = c.speaker && c.speaker !== '1' ? '- ' : '';
+    const primaryTxt = `${tagPrefix}${spkDash}${c.text.replace(/\n/g, '\\N')}`;
     if (c.secondaryText) {
       const secTxt = c.secondaryText.replace(/\n/g, '\\N');
       if (style.bilingualOrder === 'original-top') {

@@ -51,15 +51,33 @@ jobs:
       - name: Sync Capacitor Android assets
         run: npx cap sync android
 
-      - name: Build Standalone Offline Android APK
+      - name: Prepare Release Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          else
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/release.jks" -alias zirnegar \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass zirnegar2026 -keypass zirnegar2026 \
+              -dname "CN=Zirnegar, OU=Studio, O=Zirnegar, L=Tehran, C=IR"
+          fi
+
+      - name: Build Signed Standalone Offline Release APK
         working-directory: android
+        env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASS || 'zirnegar2026' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'zirnegar' }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASS || 'zirnegar2026' }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
       - name: Rename APK
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk zirnegar-android-offline.apk
+          cp android/app/build/outputs/apk/release/app-release.apk zirnegar-android-offline.apk
           ls -lh zirnegar-android-offline.apk
 
       - name: Upload APK artifact
@@ -69,19 +87,19 @@ jobs:
           path: zirnegar-android-offline.apk
           retention-days: 90
 
-      - name: Publish Offline APK to GitHub Release (android-latest)
+      - name: Publish Offline Release APK to GitHub Release (android-latest)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Zirnegar Subtitle Studio APK (100% Offline)
+          name: Zirnegar Subtitle Studio v2.0 APK (100% Offline Release)
           body: |
-            نسخه **۱۰۰٪ آفلاین و مستقل اندروید** اپلیکیشن اختصاصی زیرنویس **زیرنگار (Zirnegar)** — کاملاً جدا از آوانگار و بدون نیاز به اینترنت یا سرور.
+            نسخه **Release امضاشده و ۱۰۰٪ آفلاین اندروید** اپلیکیشن **زیرنگار (Zirnegar v2.0)** همراه با آیکون اختصاصی:
 
-            تمام مدل‌های زیر از پیش داخل همین APK قرار داده شده‌اند:
-            - مدل صوتی انگلیسی/روسی/اوکراینی TinyASR (`en-ru-uk.tzf.gz` — ۳۳.۴ مگابایت)
-            - مدل صوتی فارسی TinyASR (`fa.tzf.gz` — ۳۵.۸ مگابایت) + تشخیص خودکار زبان + VAD
-            - موتور مترجم آفلاین TinyTranslate دوطرفه انگلیسی ↔ فارسی (هسته + واژگان)
-            - ویرایشگر تایم‌لاین زیرنویس، استایل‌دهی زنده (سینمایی، نتفلیکس، ریلز، کارائوکه کلمه‌ای، دوزبانه، واترمارک)، تبدیل قاب ۹:۱۶ ریلز، خروجی SRT/VTT/ASS و چسباندن مستقیم روی ویدیو (Hardsub) با ذخیره مستقیم در `Downloads/Zirnegar`
+            - **مدل‌های آفلاین داخلی**: صوتی انگلیسی + فارسی TinyASR + مترجم دوطرفه انگلیسی↔فارسی TinyTranslate
+            - **۶ حالت نمایش زیرنویس**: کامل، تکه‌تکه (۲ تا ۴ کلمه‌ای)، تک‌کلمه، تایپی، کارائوکه و لیریکس + انیمیشن ورود
+            - **رندر سریع MP4 واقعی (WebCodecs)** + برش بازه ویدیو (Trim) + قاب ۹:۱۶ ریلز
+            - **۵ فونت فارسی آفلاین** (وزیرمتن، لاله‌زار، ساحل، بالو، نسخ) + آپلود فونت دلخواه
+            - **موج صوتی روی تایم‌لاین** + کشیدن لبه‌های زیرنویس + گوینده‌ها + واژه‌نامه ترجمه (Glossary) + پردازش دسته‌ای ZIP + اصلاح BiDi برای VLC/تلویزیون
           files: zirnegar-android-offline.apk
           make_latest: true
         env:

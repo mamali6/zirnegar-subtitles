@@ -19,19 +19,25 @@ import {
 } from '../types';
 import { analyzeCueQuality, formatShortTime } from '../subtitles/formats';
 import { drawSubtitleOnCanvas } from '../subtitles/hardsub';
+import { extractWaveformPeaks } from '../utils/waveform';
 
 interface VideoStageProps {
+  projectId: string;
+  mediaBlob: Blob | null;
   mediaUrl: string | null;
   isVideo: boolean;
   cues: SubtitleCue[];
   style: SubtitleStyleConfig;
   aspectPreview: AspectRatioMode;
+  trimStartSec: number;
+  trimEndSec: number;
   currentTime: number;
   duration: number;
   selectedCueId: number | null;
   onTimeUpdate: (t: number) => void;
   onDurationChange: (d: number) => void;
   onSelectCue: (cueId: number) => void;
+  onUpdateCueTiming: (cueId: number, start: number, end: number) => void;
   onAttachVideo: (file: File) => void;
   onChangeDisplayMode: (mode: SubtitleDisplayMode) => void;
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -40,34 +46,63 @@ interface VideoStageProps {
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export const VideoStage: React.FC<VideoStageProps> = ({
+  projectId,
+  mediaBlob,
   mediaUrl,
   isVideo,
   cues,
   style,
   aspectPreview,
+  trimStartSec,
+  trimEndSec,
   currentTime,
   duration,
   selectedCueId,
   onTimeUpdate,
   onDurationChange,
   onSelectCue,
+  onUpdateCueTiming,
   onAttachVideo,
   onChangeDisplayMode,
   videoRef,
 }) => {
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [loopCue, setLoopCue] = useState(false);
+  const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+
+  // Dragging cue on timeline (move body or resize left/right handle)
+  const dragStateRef = useRef<{
+    cueId: number;
+    kind: 'move' | 'start' | 'end';
+    originX: number;
+    origStart: number;
+    origEnd: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!mediaBlob) {
+      setWaveformPeaks([]);
+      return;
+    }
+    extractWaveformPeaks(projectId, mediaBlob, 140).then((peaks) => {
+      if (!cancelled) setWaveformPeaks(peaks);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, mediaBlob]);
 
   const activeCue = useMemo(
     () => cues.find((c) => currentTime >= c.start - 0.04 && currentTime <= c.end + 0.06) || null,
     [cues, currentTime]
   );
 
-  // Selected cue fallback when paused and not inside any cue so style changes are always visible!
   const previewCue = useMemo(() => {
     if (activeCue) return activeCue;
     if (selectedCueId != null) {
@@ -82,7 +117,6 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     return Math.max(10, lastEnd);
   }, [duration, cues]);
 
-  // Draw pixel-accurate WYSIWYG subtitle overlay onto canvas
   useEffect(() => {
     let raf = 0;
     const render = () => {
@@ -117,7 +151,6 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [cues, currentTime, playing, previewCue, style, videoRef, aspectPreview]);
 
-  // Loop current selected/active cue if enabled
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid || !loopCue || !playing) return;
@@ -128,21 +161,47 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     }
   }, [activeCue, cues, currentTime, loopCue, playing, selectedCueId, videoRef]);
 
+  // Global pointer handlers for timeline cue drag/resize
+  useEffect(() => {
+    const onMove = (ev: PointerEvent) => {
+      const ds = dragStateRef.current;
+      const track = timelineRef.current;
+      if (!ds || !track) return;
+      const rect = track.getBoundingClientRect();
+      const deltaSec = ((ev.clientX - ds.originX) / Math.max(1, rect.width)) * effectiveDuration;
+      if (ds.kind === 'move') {
+        const span = ds.origEnd - ds.origStart;
+        const nextStart = Math.max(0, Math.min(effectiveDuration - span, ds.origStart + deltaSec));
+        onUpdateCueTiming(ds.cueId, Number(nextStart.toFixed(3)), Number((nextStart + span).toFixed(3)));
+      } else if (ds.kind === 'start') {
+        const nextStart = Math.max(0, Math.min(ds.origEnd - 0.2, ds.origStart + deltaSec));
+        onUpdateCueTiming(ds.cueId, Number(nextStart.toFixed(3)), ds.origEnd);
+      } else {
+        const nextEnd = Math.min(effectiveDuration, Math.max(ds.origStart + 0.2, ds.origEnd + deltaSec));
+        onUpdateCueTiming(ds.cueId, ds.origStart, Number(nextEnd.toFixed(3)));
+      }
+    };
+    const onUp = () => {
+      dragStateRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [effectiveDuration, onUpdateCueTiming]);
+
   const togglePlay = () => {
     const vid = videoRef.current;
     if (!vid) return;
-    if (vid.paused) {
-      vid.play().catch(() => {});
-    } else {
-      vid.pause();
-    }
+    if (vid.paused) vid.play().catch(() => {});
+    else vid.pause();
   };
 
   const seekTo = (t: number) => {
     const clamped = Math.max(0, Math.min(effectiveDuration, t));
-    if (videoRef.current) {
-      videoRef.current.currentTime = clamped;
-    }
+    if (videoRef.current) videoRef.current.currentTime = clamped;
     onTimeUpdate(clamped);
   };
 
@@ -153,8 +212,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   };
 
   const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragStateRef.current) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    // Timeline flows left-to-right (0% -> 100%) for natural video editing
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     seekTo(ratio * effectiveDuration);
   };
@@ -167,6 +226,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         : aspectPreview === '16:9'
           ? 'ratio-16-9'
           : 'ratio-original';
+
+  const hasTrim = trimStartSec > 0.05 || (trimEndSec > 0 && trimEndSec < effectiveDuration - 0.1);
 
   return (
     <section className="video-stage-card">
@@ -221,9 +282,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
         <canvas ref={overlayCanvasRef} className="stage-subtitle-canvas" />
 
-        {aspectPreview !== 'original' && (
-          <span className="aspect-badge">قاب {aspectPreview}</span>
-        )}
+        {aspectPreview !== 'original' && <span className="aspect-badge">قاب {aspectPreview}</span>}
       </div>
 
       <input
@@ -241,7 +300,13 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       {/* Transport Controls */}
       <div className="transport-bar">
         <div className="transport-group">
-          <button type="button" className="icon-btn primary-play" onClick={togglePlay} disabled={!mediaUrl} title="پخش / توقف (Space)">
+          <button
+            type="button"
+            className="icon-btn primary-play"
+            onClick={togglePlay}
+            disabled={!mediaUrl}
+            title="پخش / توقف (Space)"
+          >
             {playing ? <Pause size={18} /> : <Play size={18} />}
           </button>
           <button type="button" className="icon-btn" onClick={() => seekTo(currentTime - 5)} title="۵ ثانیه عقب">
@@ -280,7 +345,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
           {mediaUrl && (
-            <button type="button" className="pill-btn" onClick={() => fileInputRef.current?.click()} title="تغییر ویدیو">
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => fileInputRef.current?.click()}
+              title="تغییر ویدیو"
+            >
               <Upload size={13} />
               تعویض ویدیو
             </button>
@@ -306,12 +376,48 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         </div>
       </div>
 
-      {/* Visual Cue Timeline */}
+      {/* Visual Audio Waveform + Drag-to-Resize Cue Timeline */}
       <div className="timeline-track-wrap" dir="ltr">
-        <div className="timeline-track" onClick={handleTimelineClick} title="برای پرش روی تایم‌لاین کلیک کنید">
+        <div
+          ref={timelineRef}
+          className="timeline-track waveform-enabled"
+          onClick={handleTimelineClick}
+          title="کلیک برای پرش — بلوک‌های زیرنویس یا لبه‌هایشان را برای تنظیم زمان بکشید"
+        >
+          {/* Audio Waveform Bars */}
+          {waveformPeaks.length > 0 && (
+            <div className="waveform-bars" aria-hidden="true">
+              {waveformPeaks.map((amp, i) => (
+                <span key={i} style={{ height: `${Math.round(amp * 100)}%` }} />
+              ))}
+            </div>
+          )}
+
+          {/* Optional Trim Mask */}
+          {hasTrim && (
+            <>
+              {trimStartSec > 0 && (
+                <div
+                  className="timeline-trim-mask"
+                  style={{ left: 0, width: `${Math.min(100, (trimStartSec / effectiveDuration) * 100)}%` }}
+                />
+              )}
+              {trimEndSec > 0 && trimEndSec < effectiveDuration && (
+                <div
+                  className="timeline-trim-mask"
+                  style={{
+                    left: `${Math.min(100, (trimEndSec / effectiveDuration) * 100)}%`,
+                    right: 0,
+                  }}
+                />
+              )}
+            </>
+          )}
+
+          {/* Draggable / Resizable Subtitle Cue Blocks */}
           {cues.map((cue, idx) => {
             const leftPct = Math.min(100, (cue.start / effectiveDuration) * 100);
-            const widthPct = Math.max(0.45, ((cue.end - cue.start) / effectiveDuration) * 100);
+            const widthPct = Math.max(0.7, ((cue.end - cue.start) / effectiveDuration) * 100);
             const qc = analyzeCueQuality(cue, cues[idx + 1]);
             const isActive = activeCue?.id === cue.id;
             const isSelected = selectedCueId === cue.id;
@@ -322,14 +428,57 @@ export const VideoStage: React.FC<VideoStageProps> = ({
                 className={`timeline-cue-block ${isActive ? 'active' : ''} ${isSelected ? 'selected' : ''} ${hasWarn ? 'warn' : ''}`}
                 style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                 title={`#${cue.id} (${formatShortTime(cue.start)}): ${cue.text}`}
+                onPointerDown={(ev) => {
+                  ev.stopPropagation();
+                  onSelectCue(cue.id);
+                  dragStateRef.current = {
+                    cueId: cue.id,
+                    kind: 'move',
+                    originX: ev.clientX,
+                    origStart: cue.start,
+                    origEnd: cue.end,
+                  };
+                }}
                 onClick={(ev) => {
                   ev.stopPropagation();
                   onSelectCue(cue.id);
                   seekTo(cue.start);
                 }}
-              />
+              >
+                {isSelected && (
+                  <>
+                    <span
+                      className="cue-handle left"
+                      onPointerDown={(ev) => {
+                        ev.stopPropagation();
+                        dragStateRef.current = {
+                          cueId: cue.id,
+                          kind: 'start',
+                          originX: ev.clientX,
+                          origStart: cue.start,
+                          origEnd: cue.end,
+                        };
+                      }}
+                    />
+                    <span
+                      className="cue-handle right"
+                      onPointerDown={(ev) => {
+                        ev.stopPropagation();
+                        dragStateRef.current = {
+                          cueId: cue.id,
+                          kind: 'end',
+                          originX: ev.clientX,
+                          origStart: cue.start,
+                          origEnd: cue.end,
+                        };
+                      }}
+                    />
+                  </>
+                )}
+              </div>
             );
           })}
+
           <div
             className="timeline-playhead"
             style={{ left: `${Math.min(100, (currentTime / effectiveDuration) * 100)}%` }}

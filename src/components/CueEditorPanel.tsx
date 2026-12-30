@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUpToLine,
   Clock,
   Combine,
   Languages,
@@ -12,9 +13,10 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  UserRound,
   Wand2,
 } from 'lucide-react';
-import type { SubtitleCue, TranscriptWord } from '../types';
+import { SPEAKER_COLORS, type SubtitleCue, type TranscriptWord } from '../types';
 import {
   analyzeCueQuality,
   buildSubtitleCues,
@@ -481,6 +483,37 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                   >
                     <Languages size={12} />
                     {translatingCueId === cue.id ? 'در حال ترجمه...' : 'ترجمه خط'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`micro-action ${cue.speaker && cue.speaker !== '1' ? 'active-chip' : ''}`}
+                    style={
+                      cue.speaker && cue.speaker !== '1'
+                        ? { borderColor: SPEAKER_COLORS[cue.speaker].color, color: SPEAKER_COLORS[cue.speaker].color }
+                        : undefined
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const nextSpk: SubtitleCue['speaker'] =
+                        !cue.speaker || cue.speaker === '1' ? '2' : cue.speaker === '2' ? '3' : '1';
+                      updateCueField(index, { speaker: nextSpk === '1' ? undefined : nextSpk });
+                    }}
+                    title="تغییر گوینده و رنگ دیالوگ"
+                  >
+                    <UserRound size={12} />
+                    {cue.speaker ? SPEAKER_COLORS[cue.speaker].label : 'گوینده ۱'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`micro-action ${cue.customYPos === 'top' ? 'active-chip' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateCueField(index, { customYPos: cue.customYPos === 'top' ? undefined : 'top' });
+                    }}
+                    title="جابه‌جایی موقت همین خط به بالای ویدیو"
+                  >
+                    <ArrowUpToLine size={12} />
+                    {cue.customYPos === 'top' ? 'بالای صفحه ✓' : 'بالا'}
                   </button>
                   <button
                     type="button"

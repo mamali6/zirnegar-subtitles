@@ -1,29 +1,39 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Download, HardDrive, Languages, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Database, Download, HardDrive, Languages, Trash2, X } from 'lucide-react';
 import type { DownloadProgress } from '../types';
 import { MODELS } from '../engine/models';
 import { tinyASREngine } from '../engine/tinyasrEngine';
 import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
+import { formatBytesFa, inspectStorageUsage, type StorageReport } from '../utils/storageStats';
 
 interface ModelsModalProps {
   downloadProgress: DownloadProgress | null;
+  projectCount: number;
   onClose: () => void;
   onDownloadProgress: (p: DownloadProgress | null) => void;
 }
 
-export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onClose, onDownloadProgress }) => {
+export const ModelsModal: React.FC<ModelsModalProps> = ({
+  downloadProgress,
+  projectCount,
+  onClose,
+  onDownloadProgress,
+}) => {
   const [cachedAsr, setCachedAsr] = useState<string[]>([]);
   const [enFaReady, setEnFaReady] = useState(false);
+  const [storage, setStorage] = useState<StorageReport | null>(null);
   const [busyKey, setBusyKey] = useState('');
   const [msg, setMsg] = useState('');
 
   const refresh = async () => {
-    const [asrList, ttOk] = await Promise.all([
+    const [asrList, ttOk, st] = await Promise.all([
       tinyASREngine.getCachedModels(),
       tinyTranslateEngine.isEnFaCached(),
+      inspectStorageUsage(),
     ]);
     setCachedAsr(asrList);
     setEnFaReady(ttOk);
+    setStorage(st);
   };
 
   useEffect(() => {
@@ -60,6 +70,14 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onCl
     }
   };
 
+  const handleClearSingleCache = async (name: string) => {
+    if (typeof caches !== 'undefined') {
+      await caches.delete(name);
+    }
+    await refresh();
+    setMsg('کش انتخاب‌شده پاکسازی شد.');
+  };
+
   const handleClearAll = async () => {
     await Promise.all([tinyASREngine.clearModelCache(), tinyTranslateEngine.clearCache()]);
     await refresh();
@@ -72,7 +90,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onCl
         <div className="modal-head">
           <div className="modal-title">
             <HardDrive size={18} />
-            <h2>مدیریت مدل‌های آفلاین (۱۰۰٪ روی دستگاه)</h2>
+            <h2>مدیریت مدل‌های آفلاین و فضای حافظه</h2>
           </div>
           <button type="button" className="icon-btn" onClick={onClose}>
             <X size={18} />
@@ -84,7 +102,9 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onCl
             <div className="progress-banner">
               <div className="progress-row">
                 <span>
-                  {downloadProgress.phase === 'downloading' ? 'در حال دانلود پرسرعت (تکه‌ای و قابل ادامه):' : 'در حال بارگذاری در حافظه:'}{' '}
+                  {downloadProgress.phase === 'downloading'
+                    ? 'در حال دانلود پرسرعت (تکه‌ای و قابل ادامه):'
+                    : 'در حال بارگذاری در حافظه:'}{' '}
                   <strong>{downloadProgress.modelName}</strong>
                 </span>
                 <strong>
@@ -100,6 +120,49 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onCl
                   }}
                 />
               </div>
+            </div>
+          )}
+
+          {/* Storage Manager Card */}
+          {storage && (
+            <div className="section-card">
+              <div className="section-head compact">
+                <Database size={16} />
+                <h3>مدیریت فضای حافظه دستگاه</h3>
+              </div>
+              <div className="progress-meta">
+                <span>
+                  فضای کل مصرفی ({projectCount} پروژه + کش مدل‌ها):{' '}
+                  <strong>{formatBytesFa(storage.totalUsedBytes)}</strong>
+                </span>
+                {storage.quotaBytes > 0 && (
+                  <span className="muted-p">سهمیه: {formatBytesFa(storage.quotaBytes)}</span>
+                )}
+              </div>
+              {storage.cachesBreakdown.length > 0 && (
+                <div className="models-list">
+                  {storage.cachesBreakdown.map((c) => (
+                    <div key={c.name} className="model-item-row">
+                      <div>
+                        <strong>{c.label}</strong>
+                        <span className="sub">
+                          {formatBytesFa(c.bytes)} ({c.entries} فایل کش‌شده)
+                        </span>
+                      </div>
+                      {!c.name.startsWith('zirnegar-app-') && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger-soft"
+                          onClick={() => handleClearSingleCache(c.name)}
+                        >
+                          <Trash2 size={13} />
+                          پاکسازی
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -146,7 +209,9 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onCl
                   <div key={m.file} className="model-item-row">
                     <div>
                       <strong>{m.nameFa}</strong>
-                      <span className="sub">{m.file} — {m.mb} MB</span>
+                      <span className="sub">
+                        {m.file} — {m.mb} MB
+                      </span>
                     </div>
                     {isCached ? (
                       <span className="ready-pill">
@@ -155,7 +220,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onCl
                     ) : (
                       <button
                         type="button"
-                        className="btn btn-sm"
+                        className="btn btn-sm btn-secondary"
                         disabled={Boolean(busyKey)}
                         onClick={() => handleDownloadAsr(m.file)}
                       >
@@ -174,7 +239,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({ downloadProgress, onCl
           <div className="modal-foot">
             <button type="button" className="btn btn-sm btn-danger-soft" onClick={handleClearAll}>
               <Trash2 size={14} />
-              پاک کردن کش مدل‌ها
+              پاک کردن همه کش مدل‌ها
             </button>
             <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
               بستن

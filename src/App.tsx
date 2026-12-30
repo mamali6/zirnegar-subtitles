@@ -8,6 +8,7 @@ import {
   FolderOpen,
   HardDrive,
   Languages,
+  Layers,
   ListVideo,
   Menu,
   Moon,
@@ -48,6 +49,8 @@ import { CueEditorPanel } from './components/CueEditorPanel';
 import { TranslatePanel } from './components/TranslatePanel';
 import { StyleAndExportPanel } from './components/StyleAndExportPanel';
 import { ModelsModal } from './components/ModelsModal';
+import { BatchQueueModal } from './components/BatchQueueModal';
+import { listAndLoadCustomFonts } from './utils/customFonts';
 
 type StudioTab = 'cues' | 'translate' | 'style' | 'export';
 type ProjectFilter = 'all' | 'video' | 'translated' | 'bilingual';
@@ -88,6 +91,9 @@ export default function App() {
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [translatingCueId, setTranslatingCueId] = useState<number | null>(null);
   const [showModels, setShowModels] = useState(false);
+  const [showBatch, setShowBatch] = useState(false);
+  const [trimStartSec, setTrimStartSec] = useState(0);
+  const [trimEndSec, setTrimEndSec] = useState(0);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('zirnegar-theme');
@@ -105,6 +111,7 @@ export default function App() {
     listProjects()
       .then(setProjects)
       .catch(() => {});
+    listAndLoadCustomFonts().catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -155,6 +162,8 @@ export default function App() {
     setSelectedCueId(proj.cues[0]?.id ?? null);
     setStudioTab('cues');
     setAspectRatio('original');
+    setTrimStartSec(0);
+    setTrimEndSec(0);
     if (directBlob !== undefined) {
       setMediaBlob(directBlob);
     } else {
@@ -634,12 +643,25 @@ export default function App() {
             className="nav-item"
             onClick={() => {
               setSidebarOpen(false);
+              setShowBatch(true);
+            }}
+          >
+            <span className="nav-item-main">
+              <Layers size={16} />
+              <span className="nav-item-name">پردازش دسته‌ای (Batch + ZIP)</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => {
+              setSidebarOpen(false);
               setShowModels(true);
             }}
           >
             <span className="nav-item-main">
               <HardDrive size={16} />
-              <span className="nav-item-name">مدیریت مدل‌های آفلاین</span>
+              <span className="nav-item-name">مدل‌ها و فضای حافظه</span>
             </span>
           </button>
           <button
@@ -717,11 +739,15 @@ export default function App() {
             <div className="studio-workspace">
               <div className="studio-stage-col">
                 <VideoStage
+                  projectId={activeProject.id}
+                  mediaBlob={mediaBlob}
                   mediaUrl={mediaUrl}
                   isVideo={activeProject.isVideo}
                   cues={activeProject.cues}
                   style={activeProject.style}
                   aspectPreview={aspectRatio}
+                  trimStartSec={trimStartSec}
+                  trimEndSec={trimEndSec}
                   currentTime={currentTime}
                   duration={activeProject.durationSec}
                   selectedCueId={selectedCueId}
@@ -732,6 +758,10 @@ export default function App() {
                     }
                   }}
                   onSelectCue={setSelectedCueId}
+                  onUpdateCueTiming={(cueId, start, end) => {
+                    const next = activeProject.cues.map((c) => (c.id === cueId ? { ...c, start, end } : c));
+                    persistProject({ ...activeProject, cues: next });
+                  }}
                   onAttachVideo={handleAttachVideo}
                   onChangeDisplayMode={(displayMode) => {
                     persistProject({
@@ -846,7 +876,14 @@ export default function App() {
                     mode={studioTab}
                     project={activeProject}
                     mediaBlob={mediaBlob}
+                    currentTime={currentTime}
                     aspectRatio={aspectRatio}
+                    trimStartSec={trimStartSec}
+                    trimEndSec={trimEndSec}
+                    onTrimChange={(s, e) => {
+                      setTrimStartSec(s);
+                      setTrimEndSec(e);
+                    }}
                     onAspectRatioChange={setAspectRatio}
                     onUpdateStyle={(patch: Partial<SubtitleStyleConfig>) => {
                       persistProject({
@@ -960,7 +997,15 @@ export default function App() {
       {showModels && (
         <ModelsModal
           downloadProgress={downloadProgress}
+          projectCount={projects.length}
           onClose={() => setShowModels(false)}
+          onDownloadProgress={setDownloadProgress}
+        />
+      )}
+
+      {showBatch && (
+        <BatchQueueModal
+          onClose={() => setShowBatch(false)}
           onDownloadProgress={setDownloadProgress}
         />
       )}

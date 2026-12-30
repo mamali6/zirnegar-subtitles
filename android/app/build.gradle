@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "app.zirnegar.subtitles"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode (System.getenv("GITHUB_RUN_NUMBER") ? Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER")) + 10 : 10)
+        versionName "2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -23,10 +23,24 @@ android {
             noCompress = ['gz', 'wasm']
         }
     }
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("RELEASE_STORE_FILE")
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv("RELEASE_STORE_PASSWORD") ?: "zirnegar2026"
+                keyAlias System.getenv("RELEASE_KEY_ALIAS") ?: "zirnegar"
+                keyPassword System.getenv("RELEASE_KEY_PASSWORD") ?: "zirnegar2026"
+            }
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv("RELEASE_STORE_FILE")) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }

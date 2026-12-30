@@ -1,5 +1,6 @@
 import type { DownloadProgress, SubtitleCue } from '../types';
 import { getTranslateLangLabel } from './languages';
+import { type GlossaryEntry, maskWithGlossary } from './glossary';
 import { TT_HELPER_SRC, TT_THREADS_SRC, TT_WORKER_SRC } from './workerSources';
 import { fetchResilientModel, isFileCachedInStorage, isNativeCapacitor } from '../utils/resilientModelFetch';
 
@@ -237,6 +238,7 @@ class TinyTranslateEngine {
     options?: {
       bilingual?: boolean;
       formality?: number;
+      glossary?: GlossaryEntry[];
       signal?: AbortSignal;
       onDownload?: (p: DownloadProgress) => void;
       onProgress?: (done: number, total: number) => void;
@@ -246,6 +248,7 @@ class TinyTranslateEngine {
     await this.ensurePair(src, tgt, options?.onDownload);
 
     const ctrl = options?.formality || 0;
+    const glossary = options?.glossary || [];
     const out: SubtitleCue[] = [];
     for (let i = 0; i < cues.length; i++) {
       if (options?.signal?.aborted) {
@@ -258,8 +261,9 @@ class TinyTranslateEngine {
         options?.onProgress?.(i + 1, cues.length);
         continue;
       }
-      const res = await this.translateLine(sourceText, src, tgt, ctrl);
-      const translated = res.text.trim() || sourceText;
+      const { masked, restore } = maskWithGlossary(sourceText, glossary);
+      const res = await this.translateLine(masked, src, tgt, ctrl);
+      const translated = restore(res.text.trim()) || sourceText;
       if (options?.bilingual) {
         out.push({
           ...cue,
