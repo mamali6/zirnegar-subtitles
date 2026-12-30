@@ -7,12 +7,15 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import {
   type AspectRatioMode,
+  type CanvasFitMode,
   SPEAKER_COLORS,
+  STYLE_PRESETS,
   type SubtitleCue,
   type SubtitleStyleConfig,
   type TopLabelStyle,
   type TranscriptWord,
 } from '../types';
+import { processAudioWithDenoiseAndSfx } from '../utils/audioFx';
 
 export type HardsubBitrate = 'compact' | 'standard' | 'high';
 export type HardsubEngineMode = 'auto-mp4' | 'compat';
@@ -20,6 +23,7 @@ export type HardsubEngineMode = 'auto-mp4' | 'compat';
 export interface HardsubRenderOptions {
   style: SubtitleStyleConfig;
   aspectRatio: AspectRatioMode;
+  canvasFitMode?: CanvasFitMode;
   bitrate: HardsubBitrate;
   engineMode?: HardsubEngineMode;
   trimStartSec?: number;
@@ -439,19 +443,32 @@ export function drawSubtitleOnCanvas(
 
   if (!cue || !cue.text.trim()) return;
 
-  const preset = style.preset;
+  // Magic Split: apply separate Hook style preset for the first N seconds if enabled!
+  const effectiveStyle: SubtitleStyleConfig =
+    style.hookEndSec && style.hookEndSec > 0 && style.hookPreset && currentTime < style.hookEndSec
+      ? { ...style, ...STYLE_PRESETS[style.hookPreset].patch }
+      : style;
+
+  const preset = effectiveStyle.preset;
   const effectiveTextColor =
     cue.customColor ||
-    (cue.speaker && cue.speaker !== '1' ? SPEAKER_COLORS[cue.speaker].color : style.textColor);
+    (cue.speaker && cue.speaker !== '1' ? SPEAKER_COLORS[cue.speaker].color : effectiveStyle.textColor);
   const speakerPrefix = cue.speaker && cue.speaker !== '1' ? '- ' : '';
-  const effectiveYPct = cue.customYPos === 'top' ? 80 : cue.customYPos === 'bottom' ? 7 : style.yPositionPct;
+  const effectiveYPct = cue.customYPos === 'top' ? 80 : cue.customYPos === 'bottom' ? 7 : effectiveStyle.yPositionPct;
 
-  const displayMode = style.displayMode || (style.karaokeHighlight ? 'karaoke' : 'full');
+  const displayMode = effectiveStyle.displayMode || (effectiveStyle.karaokeHighlight ? 'karaoke' : 'full');
   const baseDim = Math.min(w, h);
-  const primarySize = Math.max(16, Math.min(82, Math.round(baseDim * (style.fontSizePct / 100))));
+  const primarySize = Math.max(16, Math.min(82, Math.round(baseDim * (effectiveStyle.fontSizePct / 100))));
   const secondarySize = Math.max(14, Math.round(primarySize * 0.78));
-  const maxWidth = w * (Math.max(50, Math.min(96, style.maxWidthPct)) / 100);
-  const fontStack = `"${style.fontFamily}", Vazirmatn, Tahoma, system-ui, sans-serif`;
+  const maxWidth = w * (Math.max(50, Math.min(96, effectiveStyle.maxWidthPct)) / 100);
+  const fontStack = `"${effectiveStyle.fontFamily}", Vazirmatn, Tahoma, system-ui, sans-serif`;
+  const lineHFactor = Math.max(1.15, Math.min(1.9, effectiveStyle.lineHeightScale || 1.44));
+  const baseTextOpacity = Math.max(0.25, Math.min(1, effectiveStyle.textOpacity ?? 1));
+  if ('letterSpacing' in ctx) {
+    (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${effectiveStyle.letterSpacingPx || 0}px`;
+  }
+  // Re-bind style variable to effectiveStyle for all downstream rendering
+  style = effectiveStyle;
 
   const effTime =
     currentTime >= cue.start - 0.05 && currentTime <= cue.end + 0.08
@@ -496,7 +513,7 @@ export function drawSubtitleOnCanvas(
   const anim = computeAnimTransform(Math.max(0, effTime - segmentStartTime), style.animation);
 
   ctx.save();
-  ctx.globalAlpha = anim.alpha;
+  ctx.globalAlpha = anim.alpha * baseTextOpacity;
 
   const bottomMargin = Math.round(h * (effectiveYPct / 100));
 
@@ -519,7 +536,7 @@ export function drawSubtitleOnCanvas(
     ctx.font = `${style.fontWeight} ${primarySize}px ${fontStack}`;
     ctx.textBaseline = 'middle';
     const rtl = isRtlText(activePrimaryText);
-    const lineHeight = Math.round(primarySize * 1.48);
+    const lineHeight = Math.round(primarySize * lineHFactor);
     const spaceW = ctx.measureText(' ').width * 1.15;
 
     const wordLines: Array<Array<{ text: string; start: number; end: number; width: number }>> = [];
@@ -717,7 +734,7 @@ export function drawSubtitleOnCanvas(
         dimmed: blk.dimmed,
         rtl,
         fontSize: fSize,
-        lineHeight: Math.round(fSize * 1.42),
+        lineHeight: Math.round(fSize * lineHFactor),
         color: blk.dimmed ? 'rgba(226, 232, 240, 0.58)' : blk.isSecondary ? style.secondaryColor : effectiveTextColor,
       });
     }
@@ -844,7 +861,8 @@ function drawVideoFrameFitted(
   video: HTMLVideoElement,
   canvasW: number,
   canvasH: number,
-  aspectRatio: AspectRatioMode
+  aspectRatio: AspectRatioMode,
+  fitMode: CanvasFitMode = 'fit-blur'
 ) {
   if (aspectRatio === 'original') {
     ctx.drawImage(video, 0, 0, canvasW, canvasH);
@@ -853,10 +871,17 @@ function drawVideoFrameFitted(
 
   const vw = video.videoWidth || canvasW;
   const vh = video.videoHeight || canvasH;
-
   const coverScale = Math.max(canvasW / vw, canvasH / vh);
   const bgW = vw * coverScale;
   const bgH = vh * coverScale;
+
+  if (fitMode === 'fill-crop') {
+    // Full-bleed center crop (Captiono Fill mode)
+    ctx.drawImage(video, (canvasW - bgW) / 2, (canvasH - bgH) / 2, bgW, bgH);
+    return;
+  }
+
+  // Fit mode with blurred darkened background (Captiono Fit mode)
   ctx.save();
   ctx.filter = 'blur(26px) brightness(0.42)';
   ctx.drawImage(video, (canvasW - bgW) / 2, (canvasH - bgH) / 2, bgW, bgH);
@@ -1028,7 +1053,7 @@ async function burnSubtitlesWebCodecsMp4(
       const t = Math.min(endSec, startSec + i / fps);
       await seekVideoPrecise(video, t);
 
-      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
+      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio, options.canvasFitMode);
       if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
 
       const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
@@ -1053,20 +1078,28 @@ async function burnSubtitlesWebCodecsMp4(
     videoEncoder.close();
 
     if (audioEncoder && decodedAudio) {
-      const sr = decodedAudio.sampleRate;
-      const startSample = Math.floor(startSec * sr);
-      const endSample = Math.min(decodedAudio.length, Math.floor(endSec * sr));
+      // Apply offline Voice Denoise DSP + mix Caption SFX directly into exported MP4 audio!
+      const processedAudio = await processAudioWithDenoiseAndSfx(decodedAudio, {
+        denoise: Boolean(options.style.voiceDenoise),
+        sfx: options.style.captionSfx || 'none',
+        sfxVolume: options.style.sfxVolume ?? 0.35,
+        cueStartTimesSec: cues.map((c) => c.start),
+        trimStartSec: startSec,
+        trimEndSec: endSec,
+      });
+
+      const sr = processedAudio.sampleRate;
       const chunkSamples = Math.min(4096, sr);
 
-      for (let pos = startSample; pos < endSample; pos += chunkSamples) {
+      for (let pos = 0; pos < processedAudio.length; pos += chunkSamples) {
         if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
-        const count = Math.min(chunkSamples, endSample - pos);
+        const count = Math.min(chunkSamples, processedAudio.length - pos);
         const planar = new Float32Array(count * audioChannels);
         for (let ch = 0; ch < audioChannels; ch++) {
-          const chData = decodedAudio.getChannelData(Math.min(ch, decodedAudio.numberOfChannels - 1));
+          const chData = processedAudio.getChannelData(Math.min(ch, processedAudio.numberOfChannels - 1));
           planar.set(chData.subarray(pos, pos + count), ch * count);
         }
-        const tsUs = Math.round(((pos - startSample) / sr) * 1_000_000);
+        const tsUs = Math.round((pos / sr) * 1_000_000);
         const audioData = new AudioData({
           format: 'f32-planar',
           sampleRate: sr,
@@ -1213,7 +1246,7 @@ export async function burnSubtitlesToVideo(
         stopNow();
         return;
       }
-      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
+      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio, options.canvasFitMode);
       if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
       const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
       const cue = cueIdx >= 0 ? cues[cueIdx] : null;
@@ -1233,7 +1266,7 @@ export async function burnSubtitlesToVideo(
     cancelAnimationFrame(rafId);
 
     if (!options.signal?.aborted) {
-      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
+      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio, options.canvasFitMode);
       options.onProgress?.(1, clipDur, clipDur, 'MediaRecorder');
     }
 

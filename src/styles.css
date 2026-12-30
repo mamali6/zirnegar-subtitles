@@ -54,6 +54,20 @@
   font-style: normal;
   font-display: swap;
 }
+@font-face {
+  font-family: 'Kufam';
+  src: url('/fonts/Kufam-Bold.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Amiri';
+  src: url('/fonts/Amiri-Bold.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
 
 /* Exact Avanegar Light-First Design System */
 :root {
@@ -2171,4 +2185,101 @@ button:disabled {
   .modal-backdrop {
     padding: calc(16px + env(safe-area-inset-top, 0px)) 14px calc(16px + env(safe-area-inset-bottom, 0px));
   }
+}
+
+/* Captiono-parity Additions: Group Edit, Fill-Crop Preview, Prepare Post */
+.stage-video.fill-crop {
+  object-fit: cover;
+}
+
+.group-edit-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+}
+
+.group-edit-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.cue-card.group-checked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cue-check-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px;
+}
+
+.cue-check-btn.checked {
+  color: var(--accent);
+}
+
+.prepare-post-box .hook-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.hook-pill-btn {
+  text-align: right;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.hook-pill-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.prepare-caption-area {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 10px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.hashtag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.hashtag-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 3px 8px;
+  border-radius: 999px;
 }

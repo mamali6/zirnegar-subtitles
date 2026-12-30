@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   type AspectRatioMode,
+  type CanvasFitMode,
   DEFAULT_STYLE_CONFIG,
   type DownloadProgress,
   type SubtitleCue,
@@ -78,6 +79,7 @@ export default function App() {
 
   const [studioTab, setStudioTab] = useState<StudioTab>('cues');
   const [aspectRatio, setAspectRatio] = useState<AspectRatioMode>('original');
+  const [canvasFitMode, setCanvasFitMode] = useState<CanvasFitMode>('fit-blur');
   const [currentTime, setCurrentTime] = useState(0);
   const [selectedCueId, setSelectedCueId] = useState<number | null>(null);
 
@@ -162,6 +164,7 @@ export default function App() {
     setSelectedCueId(proj.cues[0]?.id ?? null);
     setStudioTab('cues');
     setAspectRatio('original');
+    setCanvasFitMode('fit-blur');
     setTrimStartSec(0);
     setTrimEndSec(0);
     if (directBlob !== undefined) {
@@ -763,6 +766,7 @@ export default function App() {
                   cues={activeProject.cues}
                   style={activeProject.style}
                   aspectPreview={aspectRatio}
+                  canvasFitMode={canvasFitMode}
                   trimStartSec={trimStartSec}
                   trimEndSec={trimEndSec}
                   currentTime={currentTime}
@@ -895,6 +899,7 @@ export default function App() {
                     mediaBlob={mediaBlob}
                     currentTime={currentTime}
                     aspectRatio={aspectRatio}
+                    canvasFitMode={canvasFitMode}
                     trimStartSec={trimStartSec}
                     trimEndSec={trimEndSec}
                     onTrimChange={(s, e) => {
@@ -902,6 +907,7 @@ export default function App() {
                       setTrimEndSec(e);
                     }}
                     onAspectRatioChange={setAspectRatio}
+                    onCanvasFitModeChange={setCanvasFitMode}
                     onUpdateStyle={(patch: Partial<SubtitleStyleConfig>) => {
                       persistProject({
                         ...activeProject,

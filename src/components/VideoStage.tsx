@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   type AspectRatioMode,
+  type CanvasFitMode,
   DISPLAY_MODE_OPTIONS,
   type SubtitleCue,
   type SubtitleDisplayMode,
@@ -19,6 +20,7 @@ import {
 } from '../types';
 import { analyzeCueQuality, formatShortTime } from '../subtitles/formats';
 import { drawSubtitleOnCanvas } from '../subtitles/hardsub';
+import { playCaptionSfxPreview } from '../utils/audioFx';
 import { extractWaveformPeaks } from '../utils/waveform';
 
 interface VideoStageProps {
@@ -29,6 +31,7 @@ interface VideoStageProps {
   cues: SubtitleCue[];
   style: SubtitleStyleConfig;
   aspectPreview: AspectRatioMode;
+  canvasFitMode?: CanvasFitMode;
   trimStartSec: number;
   trimEndSec: number;
   currentTime: number;
@@ -53,6 +56,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   cues,
   style,
   aspectPreview,
+  canvasFitMode = 'fit-blur',
   trimStartSec,
   trimEndSec,
   currentTime,
@@ -103,6 +107,21 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     () => cues.find((c) => currentTime >= c.start - 0.04 && currentTime <= c.end + 0.06) || null,
     [cues, currentTime]
   );
+
+  // Live preview of offline Caption SFX whenever a new cue enters during playback
+  const lastSfxCueIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!playing || muted || !style.captionSfx || style.captionSfx === 'none') {
+      lastSfxCueIdRef.current = activeCue?.id ?? null;
+      return;
+    }
+    if (activeCue && activeCue.id !== lastSfxCueIdRef.current) {
+      lastSfxCueIdRef.current = activeCue.id;
+      playCaptionSfxPreview(style.captionSfx, style.sfxVolume ?? 0.35);
+    } else if (!activeCue) {
+      lastSfxCueIdRef.current = null;
+    }
+  }, [activeCue, muted, playing, style.captionSfx, style.sfxVolume]);
 
   const previewCue = useMemo(() => {
     if (activeCue) return activeCue;
@@ -239,7 +258,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             src={mediaUrl}
             playsInline
             muted={muted}
-            className="stage-video"
+            className={`stage-video ${aspectPreview !== 'original' && canvasFitMode === 'fill-crop' ? 'fill-crop' : ''}`}
             onClick={togglePlay}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}

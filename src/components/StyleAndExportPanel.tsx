@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -7,6 +7,7 @@ import {
   FileCode2,
   FileText,
   Film,
+  Hash,
   Languages,
   Palette,
   Scissors,
@@ -15,11 +16,15 @@ import {
   Trash2,
   Upload,
   Video,
+  Volume2,
+  Wand2,
   Zap,
 } from 'lucide-react';
 import {
   type AspectRatioMode,
   BUILTIN_FONTS,
+  type CanvasFitMode,
+  type CaptionSfxChoice,
   DISPLAY_MODE_OPTIONS,
   type DownloadProgress,
   type PresetCategory,
@@ -31,6 +36,8 @@ import {
   type SubtitleStyleConfig,
   type TopLabelStyle,
 } from '../types';
+import { CAPTION_SFX_OPTIONS, playCaptionSfxPreview } from '../utils/audioFx';
+import { prepareSocialPostOffline } from '../utils/preparePost';
 import {
   deleteCustomStyleTemplate,
   loadSavedStyles,
@@ -57,10 +64,12 @@ interface StyleAndExportPanelProps {
   mediaBlob: Blob | null;
   currentTime: number;
   aspectRatio: AspectRatioMode;
+  canvasFitMode: CanvasFitMode;
   trimStartSec: number;
   trimEndSec: number;
   onTrimChange: (start: number, end: number) => void;
   onAspectRatioChange: (a: AspectRatioMode) => void;
+  onCanvasFitModeChange: (m: CanvasFitMode) => void;
   onUpdateStyle: (patch: Partial<SubtitleStyleConfig>) => void;
   onTranslatedForBurn: (cues: SubtitleCue[], originalCues: SubtitleCue[], tgtLang: string, bilingual: boolean) => void;
   onDownloadProgress: (p: DownloadProgress | null) => void;
@@ -72,10 +81,12 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   mediaBlob,
   currentTime,
   aspectRatio,
+  canvasFitMode,
   trimStartSec,
   trimEndSec,
   onTrimChange,
   onAspectRatioChange,
+  onCanvasFitModeChange,
   onUpdateStyle,
   onTranslatedForBurn,
   onDownloadProgress,
@@ -101,8 +112,18 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   const [presetCat, setPresetCat] = useState<PresetCategory | 'saved'>('all');
   const [savedTemplates, setSavedTemplates] = useState<SavedStyleTemplate[]>(() => loadSavedStyles());
   const [newTemplateName, setNewTemplateName] = useState('');
+  const [customCaptionText, setCustomCaptionText] = useState('');
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const preparedPost = useMemo(
+    () => prepareSocialPostOffline(project.cues, project.title),
+    [project.cues, project.title]
+  );
+
+  useEffect(() => {
+    setCustomCaptionText(preparedPost.caption);
+  }, [preparedPost.caption]);
 
   useEffect(() => {
     listAndLoadCustomFonts().then(setCustomFonts).catch(() => {});
@@ -216,6 +237,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
       const { blob, ext } = await burnSubtitlesToVideo(mediaBlob, cuesToBurn, {
         style,
         aspectRatio,
+        canvasFitMode,
         bitrate,
         engineMode,
         trimStartSec,
@@ -430,6 +452,109 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           )}
         </div>
 
+        {/* Captiono-style Magic Split: Hook vs Rest */}
+        <div className="section-card">
+          <div className="section-head compact">
+            <Wand2 size={16} />
+            <h3>استایل متفاوت قلاب شروع (Magic Split)</h3>
+          </div>
+          <p className="muted-hint" style={{ margin: '0 0 8px' }}>
+            چند ثانیه اول ویدیو (Hook) را با یک استایل پرانرژی متفاوت نشان بده تا مخاطب در ریلز مکث کند، سپس بقیه ویدیو با استایل اصلی پخش شود.
+          </p>
+          <div className="form-grid-2">
+            <label className="field">
+              <span>مدت زمان قلاب شروع (ثانیه)</span>
+              <select
+                value={style.hookEndSec || 0}
+                onChange={(e) => onUpdateStyle({ hookEndSec: Number(e.target.value) })}
+              >
+                <option value={0}>خاموش (یک استایل برای کل ویدیو)</option>
+                <option value={3}>۳ ثانیه اول</option>
+                <option value={5}>۵ ثانیه اول (پیشنهادی ریلز)</option>
+                <option value={8}>۸ ثانیه اول</option>
+                <option value={12}>۱۲ ثانیه اول</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>استایل ثانیه‌های قلاب (Hook)</span>
+              <select
+                value={style.hookPreset || 'viral-yellow-pop'}
+                disabled={!style.hookEndSec}
+                onChange={(e) => onUpdateStyle({ hookPreset: e.target.value as StylePresetId })}
+              >
+                {(Object.keys(STYLE_PRESETS) as StylePresetId[]).map((pid) => (
+                  <option key={pid} value={pid}>
+                    {STYLE_PRESETS[pid].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {/* Captiono-style Offline Audio FX: Caption SFX + Voice Denoise */}
+        <div className="section-card">
+          <div className="section-head compact">
+            <Volume2 size={16} />
+            <h3>صدا و افکت صوتی زیرنویس (۱۰۰٪ آفلاین)</h3>
+          </div>
+          <label className="switch-label">
+            <input
+              type="checkbox"
+              checked={Boolean(style.voiceDenoise)}
+              onChange={(e) => onUpdateStyle({ voiceDenoise: e.target.checked })}
+            />
+            <span>حذف نویز محیط + تقویت شفافیت صدا (Voice Enhance DSP در خروجی MP4)</span>
+          </label>
+          <div className="form-grid-2" style={{ marginTop: 8 }}>
+            <label className="field">
+              <span>افکت صوتی ورود زیرنویس (Caption SFX)</span>
+              <select
+                value={style.captionSfx || 'none'}
+                onChange={(e) => {
+                  const sfx = e.target.value as CaptionSfxChoice;
+                  onUpdateStyle({ captionSfx: sfx });
+                  if (sfx !== 'none') playCaptionSfxPreview(sfx, style.sfxVolume ?? 0.35);
+                }}
+              >
+                {CAPTION_SFX_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="field" style={{ justifyContent: 'flex-end' }}>
+              <span>تست افکت صوتی</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={!style.captionSfx || style.captionSfx === 'none'}
+                onClick={() => playCaptionSfxPreview(style.captionSfx || 'none', style.sfxVolume ?? 0.35)}
+              >
+                <Volume2 size={14} />
+                پخش تست صدا
+              </button>
+            </div>
+          </div>
+          {style.captionSfx && style.captionSfx !== 'none' && (
+            <label className="range-field">
+              <div>
+                <span>بلندی صدای افکت</span>
+                <strong>{Math.round((style.sfxVolume ?? 0.35) * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={0.85}
+                step={0.05}
+                value={style.sfxVolume ?? 0.35}
+                onChange={(e) => onUpdateStyle({ sfxVolume: Number(e.target.value) })}
+              />
+            </label>
+          )}
+        </div>
+
         {/* Captiono-style Top Pinned Hook Title Label */}
         <div className="section-card">
           <div className="section-head compact">
@@ -637,6 +762,54 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               />
             </label>
           </div>
+
+          {/* Captiono Typography Fine-Tuning: Line Height, Letter Spacing, Text Opacity */}
+          <div className="form-grid-2">
+            <label className="range-field">
+              <div>
+                <span>فاصله بین خطوط</span>
+                <strong>{(style.lineHeightScale ?? 1.42).toFixed(2)}×</strong>
+              </div>
+              <input
+                type="range"
+                min={1.15}
+                max={1.9}
+                step={0.05}
+                value={style.lineHeightScale ?? 1.42}
+                onChange={(e) => onUpdateStyle({ lineHeightScale: Number(e.target.value) })}
+              />
+            </label>
+
+            <label className="range-field">
+              <div>
+                <span>شفافیت متن</span>
+                <strong>{Math.round((style.textOpacity ?? 1) * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={0.35}
+                max={1}
+                step={0.05}
+                value={style.textOpacity ?? 1}
+                onChange={(e) => onUpdateStyle({ textOpacity: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+
+          <label className="range-field">
+            <div>
+              <span>فاصله حروف (Letter Spacing)</span>
+              <strong>{style.letterSpacingPx ?? 0}px</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={8}
+              step={1}
+              value={style.letterSpacingPx ?? 0}
+              onChange={(e) => onUpdateStyle({ letterSpacingPx: Number(e.target.value) })}
+            />
+          </label>
 
           <div className="toggle-row">
             <label className="switch-label">
@@ -856,14 +1029,30 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           </label>
         </div>
 
-        <label className="field">
-          <span>کیفیت کدگذاری ویدیو</span>
-          <select value={bitrate} onChange={(e) => setBitrate(e.target.value as HardsubBitrate)} disabled={burning}>
-            <option value="compact">فشرده — حجم کم (2 Mbps)</option>
-            <option value="standard">استاندارد — متعادل (4 Mbps)</option>
-            <option value="high">عالی — کیفیت بالا (8 Mbps)</option>
-          </select>
-        </label>
+        <div className="form-grid-2">
+          <label className="field">
+            <span>کیفیت کدگذاری ویدیو</span>
+            <select value={bitrate} onChange={(e) => setBitrate(e.target.value as HardsubBitrate)} disabled={burning}>
+              <option value="compact">فشرده — حجم کم (2 Mbps)</option>
+              <option value="standard">استاندارد — متعادل (4 Mbps)</option>
+              <option value="high">عالی — کیفیت بالا (8 Mbps)</option>
+            </select>
+          </label>
+
+          {aspectRatio !== 'original' && (
+            <label className="field">
+              <span>حالت کادر ویدیو (Fit / Fill)</span>
+              <select
+                value={canvasFitMode}
+                onChange={(e) => onCanvasFitModeChange(e.target.value as CanvasFitMode)}
+                disabled={burning}
+              >
+                <option value="fit-blur">فیت کامل + پس‌زمینه مات (Fit)</option>
+                <option value="fill-crop">پرکردن تمام کادر بدون حاشیه (Fill)</option>
+              </select>
+            </label>
+          )}
+        </div>
 
         {burning && (
           <div className="progress-box">
@@ -953,6 +1142,75 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Captiono-style Offline Prepare Post (Reels/YouTube Caption + Hooks + Hashtags) */}
+      {project.cues.length > 0 && (
+        <div className="section-card prepare-post-box">
+          <div className="section-head compact">
+            <Hash size={16} />
+            <h3>آماده‌ساز کپشن، تیتر قلاب و هشتگ پست (آفلاین)</h3>
+          </div>
+          <p className="muted-hint" style={{ margin: '0 0 6px' }}>
+            روی هر تیتر پیشنهادی بزنید تا به‌عنوان برچسب ثابت بالای ویدیو (Top Hook) تنظیم شود:
+          </p>
+          <div className="hook-list">
+            {preparedPost.hooks.map((hk, i) => (
+              <button
+                key={i}
+                type="button"
+                className="hook-pill-btn"
+                onClick={() => {
+                  onUpdateStyle({ topLabelText: hk.replace(/^[🔥⚡✅]\s*/, '') });
+                  flashSaved('تیتر قلاب روی برچسب بالای ویدیو قرار گرفت!');
+                }}
+              >
+                {hk}
+              </button>
+            ))}
+          </div>
+
+          <textarea
+            className="prepare-caption-area"
+            rows={5}
+            dir="auto"
+            value={customCaptionText}
+            onChange={(e) => setCustomCaptionText(e.target.value)}
+          />
+
+          <div className="hashtag-cloud">
+            {preparedPost.hashtags.map((tag) => (
+              <span key={tag} className="hashtag-chip">
+                {tag}
+              </span>
+            ))}
+          </div>
+
+          <div className="btn-row wrap" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={async () => {
+                await navigator.clipboard.writeText(customCaptionText);
+                flashSaved('کپشن و هشتگ‌های پست کپی شد!');
+              }}
+            >
+              <Copy size={13} />
+              کپی کامل کپشن و هشتگ‌ها
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              onClick={async () => {
+                await navigator.clipboard.writeText(preparedPost.hashtags.join(' '));
+                flashSaved('فقط هشتگ‌ها کپی شد!');
+              }}
+            >
+              <Hash size={13} />
+              کپی فقط هشتگ‌ها
+            </button>
+          </div>
+        </div>
+      )}
 
       {savedMsg && <div className="inline-toast success">{savedMsg}</div>}
     </div>

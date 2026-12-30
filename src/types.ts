@@ -70,15 +70,19 @@ export type PresetCategory = 'all' | 'popular' | 'dynamic' | 'glass' | 'labels';
 export type SubtitleDisplayMode = 'full' | 'chunks' | 'word-by-word' | 'progressive' | 'karaoke' | 'scroll-lines';
 export type SubtitleAnimation = 'none' | 'fade' | 'pop' | 'slide';
 export type AspectRatioMode = 'original' | '9:16' | '1:1' | '16:9';
+export type CanvasFitMode = 'fit-blur' | 'fill-crop';
 export type FontFamilyChoice = string;
 export type BilingualOrder = 'translated-top' | 'original-top';
 export type TopLabelStyle = 'glass' | 'dark' | 'gradient' | 'gold' | 'neon';
+export type CaptionSfxChoice = 'none' | 'pop' | 'click' | 'bubble' | 'type' | 'swoosh' | 'chime';
 
 export const BUILTIN_FONTS: Array<{ family: string; label: string }> = [
   { family: 'Vazirmatn', label: 'وزیرمتن (استاندارد و خوانا)' },
   { family: 'Lalezar', label: 'لاله‌زار (تیتر درشت — ریلز/شورتس)' },
   { family: 'Sahel', label: 'ساحل (مدرن و نرم)' },
   { family: 'BalooBhaijaan2', label: 'بالو (گرد و پرانرژی)' },
+  { family: 'Kufam', label: 'کوفام (مدرن هندسی)' },
+  { family: 'Amiri', label: 'امیری (نستعلیق/ادبی کلاسیک)' },
   { family: 'NotoNaskhArabic', label: 'نسخ (کلاسیک سینمایی)' },
   { family: 'system-ui', label: 'فونت سیستم' },
   { family: 'Georgia', label: 'سریف انگلیسی (Georgia)' },
@@ -122,6 +126,17 @@ export interface SubtitleStyleConfig {
   /** Optional Captiono-style pinned header label at the top of the video */
   topLabelText?: string;
   topLabelStyle?: TopLabelStyle;
+  /** Typography fine-tuning (Captiono Line Height, Letter Spacing, Opacity) */
+  lineHeightScale?: number; // 1.15 to 1.9 (default 1.42)
+  letterSpacingPx?: number; // 0 to 8 (default 0)
+  textOpacity?: number; // 0.3 to 1 (default 1)
+  /** Captiono Magic Split: separate bold Hook preset for the first N seconds */
+  hookEndSec?: number; // 0 = disabled
+  hookPreset?: StylePresetId;
+  /** Captiono SFX & AI Voice Denoise */
+  captionSfx?: CaptionSfxChoice;
+  sfxVolume?: number; // 0.1 to 0.8
+  voiceDenoise?: boolean;
 }
 
 export interface SubtitleProject {

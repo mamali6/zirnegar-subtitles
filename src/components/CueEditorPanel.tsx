@@ -2,8 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpToLine,
+  CheckSquare,
   Clock,
   Combine,
+  Eraser,
   Languages,
   Plus,
   Redo2,
@@ -11,6 +13,7 @@ import {
   Scissors,
   Search,
   Sparkles,
+  Square,
   Trash2,
   Undo2,
   UserRound,
@@ -26,10 +29,13 @@ import {
   formatSrtTime,
   insertCueAt,
   mergeCueWithNext,
+  mergeSelectedCues,
   parseTimecode,
   shiftCues,
+  shiftSelectedCues,
   splitCue,
   stretchCues,
+  stripSubtitlePunctuation,
 } from '../subtitles/formats';
 import { virastarPersian } from '../utils/persianVirastar';
 
@@ -75,6 +81,17 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
   const [onlyWarnings, setOnlyWarnings] = useState(false);
   const [segPreset, setSegPreset] = useState<CueSegmentPreset>('standard');
   const [statusNotice, setStatusNotice] = useState('');
+  const [groupMode, setGroupMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+
+  const toggleSelectId = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const flashNotice = (msg: string) => {
     setStatusNotice(msg);
@@ -165,6 +182,45 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
     flashNotice('هم‌پوشانی‌ها، زمان‌های خیلی کوتاه و فاصله‌های چشمک‌زن اصلاح شدند.');
   };
 
+  const handleStripPunctuation = () => {
+    const cleaned = stripSubtitlePunctuation(cues);
+    onChangeCues(cleaned, 'حذف علائم نگارشی');
+    flashNotice('علائم نگارشی اضافه (. ، ؟ ! « ») از تمام زیرنویس‌ها حذف شد.');
+  };
+
+  const handleGroupDelete = () => {
+    if (!selectedIds.size) return;
+    const next = cues.filter((c) => !selectedIds.has(c.id)).map((c, i) => ({ ...c, id: i + 1 }));
+    onChangeCues(next, 'حذف گروهی');
+    flashNotice(`${selectedIds.size} خط زیرنویس حذف شد.`);
+    setSelectedIds(new Set());
+  };
+
+  const handleGroupMerge = () => {
+    if (selectedIds.size < 2) {
+      flashNotice('برای ادغام گروهی حداقل ۲ خط انتخاب کنید.');
+      return;
+    }
+    const next = mergeSelectedCues(cues, selectedIds);
+    onChangeCues(next, 'ادغام گروهی');
+    flashNotice(`${selectedIds.size} خط انتخاب‌شده با هم ادغام شدند.`);
+    setSelectedIds(new Set());
+  };
+
+  const handleGroupShift = (deltaSec: number) => {
+    if (!selectedIds.size) return;
+    const next = shiftSelectedCues(cues, selectedIds, deltaSec);
+    onChangeCues(next, 'شیفت گروهی');
+    flashNotice(`${selectedIds.size} خط به اندازه ${deltaSec > 0 ? '+' : ''}${deltaSec} ثانیه جابه‌جا شد.`);
+  };
+
+  const handleGroupSpeaker = (spk: '1' | '2' | '3') => {
+    if (!selectedIds.size) return;
+    const next = cues.map((c) => (selectedIds.has(c.id) ? { ...c, speaker: spk === '1' ? undefined : spk } : c));
+    onChangeCues(next, 'تغییر گوینده گروهی');
+    flashNotice(`گوینده ${selectedIds.size} خط به «${SPEAKER_COLORS[spk].label}» تغییر کرد.`);
+  };
+
   const activeCueId = cues.find((c) => currentTime >= c.start - 0.04 && currentTime <= c.end + 0.06)?.id ?? null;
 
   return (
@@ -230,6 +286,29 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
           <button type="button" className="pill-btn" onClick={handleVirastar}>
             <Sparkles size={13} />
             ویراستار فارسی
+          </button>
+
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={handleStripPunctuation}
+            title="حذف ویرگول، نقطه و علائم نگارشی برای استایل ریلز"
+          >
+            <Eraser size={13} />
+            حذف علائم نگارشی
+          </button>
+
+          <button
+            type="button"
+            className={`pill-btn ${groupMode ? 'active' : ''}`}
+            onClick={() => {
+              setGroupMode((v) => !v);
+              setSelectedIds(new Set());
+            }}
+            title="انتخاب چند خط همزمان برای حذف، ادغام یا شیفت گروهی"
+          >
+            <CheckSquare size={13} />
+            انتخاب گروهی
           </button>
 
           {warningCount > 0 && (
@@ -361,6 +440,57 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
           </div>
         )}
 
+        {groupMode && (
+          <div className="group-edit-bar">
+            <div className="group-edit-meta">
+              <strong>ویرایش گروهی ({selectedIds.size} انتخاب‌شده)</strong>
+              <button
+                type="button"
+                className="micro-btn"
+                onClick={() => {
+                  if (selectedIds.size === visibleCues.length) {
+                    setSelectedIds(new Set());
+                  } else {
+                    setSelectedIds(new Set(visibleCues.map((v) => v.cue.id)));
+                  }
+                }}
+              >
+                {selectedIds.size === visibleCues.length && visibleCues.length > 0 ? 'لغو انتخاب همه' : 'انتخاب همه'}
+              </button>
+            </div>
+            <div className="btn-row wrap">
+              <button type="button" className="pill-btn" disabled={selectedIds.size < 2} onClick={handleGroupMerge}>
+                <Combine size={12} />
+                ادغام انتخاب‌شده‌ها
+              </button>
+              <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupShift(-0.5)} dir="ltr">
+                -0.5s
+              </button>
+              <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupShift(0.5)} dir="ltr">
+                +0.5s
+              </button>
+              <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupSpeaker('1')}>
+                گوینده ۱
+              </button>
+              <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupSpeaker('2')}>
+                گوینده ۲
+              </button>
+              <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupSpeaker('3')}>
+                گوینده ۳
+              </button>
+              <button
+                type="button"
+                className="pill-btn warn-pill"
+                disabled={!selectedIds.size}
+                onClick={handleGroupDelete}
+              >
+                <Trash2 size={12} />
+                حذف انتخاب‌شده‌ها
+              </button>
+            </div>
+          </div>
+        )}
+
         {statusNotice && <div className="inline-toast">{statusNotice}</div>}
       </div>
 
@@ -376,13 +506,27 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
           visibleCues.map(({ cue, index, qc }) => {
             const isActive = cue.id === activeCueId;
             const isSelected = cue.id === selectedCueId;
+            const isChecked = selectedIds.has(cue.id);
             return (
               <div
                 key={`${cue.id}-${index}`}
-                className={`cue-card ${isActive ? 'playing-now' : ''} ${isSelected ? 'selected' : ''}`}
-                onClick={() => onSelectCue(cue.id)}
+                className={`cue-card ${isActive ? 'playing-now' : ''} ${isSelected ? 'selected' : ''} ${isChecked ? 'group-checked' : ''}`}
+                onClick={() => (groupMode ? toggleSelectId(cue.id) : onSelectCue(cue.id))}
               >
                 <div className="cue-card-head">
+                  {groupMode && (
+                    <button
+                      type="button"
+                      className={`cue-check-btn ${isChecked ? 'checked' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSelectId(cue.id);
+                      }}
+                      aria-label="انتخاب این خط"
+                    >
+                      {isChecked ? <CheckSquare size={16} /> : <Square size={16} />}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="cue-num-btn"

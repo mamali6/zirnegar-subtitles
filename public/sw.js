@@ -1,4 +1,4 @@
-const APP_CACHE = 'zirnegar-app-v5';
+const APP_CACHE = 'zirnegar-app-v6';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -12,6 +12,8 @@ const STATIC_ASSETS = [
   '/fonts/Sahel-Bold.woff2',
   '/fonts/BalooBhaijaan2-Bold.woff2',
   '/fonts/NotoNaskhArabic-Bold.woff2',
+  '/fonts/Kufam-Bold.woff2',
+  '/fonts/Amiri-Bold.woff2',
   '/wasm/tinyasr.wasm',
   '/wasm/tinyasr-relaxed.wasm',
   '/wasm/tinyasr-mt.wasm',

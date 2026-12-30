@@ -552,3 +552,58 @@ export function analyzeCueQuality(cue: SubtitleCue, nextCue?: SubtitleCue): CueQ
   if (duration < 0.55) issues.push('short');
   return { duration, cps: Number(cps.toFixed(1)), charCount, issues };
 }
+
+/**
+ * Strips trailing/inline punctuation (periods, commas, semicolons) for crisp Captiono-style Reels captions.
+ */
+export function stripSubtitlePunctuation(cues: SubtitleCue[]): SubtitleCue[] {
+  const cleanLine = (s: string) =>
+    s
+      .replace(/[.,،؛:;!؟?…«»"']/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  return cues.map((c) => ({
+    ...c,
+    text: cleanLine(c.text) || c.text,
+    secondaryText: c.secondaryText ? cleanLine(c.secondaryText) : undefined,
+    words: c.words?.map((w) => ({ ...w, text: w.text.replace(/[.,،؛:;!؟?…«»"']/g, '') })).filter((w) => w.text.length > 0),
+  }));
+}
+
+export function mergeSelectedCues(cues: SubtitleCue[], selectedIds: Set<number>): SubtitleCue[] {
+  const picked = cues.filter((c) => selectedIds.has(c.id));
+  if (picked.length < 2) return cues;
+  picked.sort((a, b) => a.start - b.start);
+  const merged: SubtitleCue = {
+    id: picked[0].id,
+    start: picked[0].start,
+    end: Math.max(...picked.map((p) => p.end)),
+    text: picked.map((p) => p.text.trim()).filter(Boolean).join(' '),
+    secondaryText: picked.some((p) => p.secondaryText)
+      ? picked.map((p) => p.secondaryText?.trim() || '').filter(Boolean).join(' ')
+      : undefined,
+    words: picked.every((p) => p.words) ? picked.flatMap((p) => p.words || []) : undefined,
+  };
+  let inserted = false;
+  const out: SubtitleCue[] = [];
+  for (const c of cues) {
+    if (selectedIds.has(c.id)) {
+      if (!inserted) {
+        out.push(merged);
+        inserted = true;
+      }
+    } else {
+      out.push(c);
+    }
+  }
+  return out.map((c, idx) => ({ ...c, id: idx + 1 }));
+}
+
+export function shiftSelectedCues(cues: SubtitleCue[], selectedIds: Set<number>, deltaSec: number): SubtitleCue[] {
+  return cues.map((c) => {
+    if (!selectedIds.has(c.id)) return c;
+    const start = Math.max(0, Number((c.start + deltaSec).toFixed(3)));
+    const end = Math.max(start + 0.2, Number((c.end + deltaSec).toFixed(3)));
+    return { ...c, start, end };
+  });
+}
