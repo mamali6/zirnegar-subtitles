@@ -1,12 +1,18 @@
 // 100% Client-Side Offline Pro Hardsub Video Renderer
-// Features:
-// - Fast Real MP4 WebCodecs Engine (H.264 + AAC via mp4-muxer, faster than real-time, playable everywhere!)
-// - Universal MediaRecorder fallback
-// - Trim Start / Trim End range export
-// - 6 Display Modes + Entrance Animations + Per-Cue Speaker/Color/Top override + Aspect Ratio + Watermark
+// Features Captiono-grade visual styles:
+// - Viral Active-Word Solid Pill, Dynamic Neon Yellow Pop, Spotlight Fade, Typewriter w/ Blinking Cursor
+// - Real Frosted Glassmorphism (Glass Frost / Indigo / Dark), Neon Aura, Gradient Pill, Metallic Gold Label, Spiral Notebook Paper
+// - Top Pinned Hook Title Label, Fast WebCodecs Real MP4 (H.264 + AAC), Trim Start/End, 9:16 Blurred Reels BG, Watermark
 
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
-import { type AspectRatioMode, SPEAKER_COLORS, type SubtitleCue, type SubtitleStyleConfig, type TranscriptWord } from '../types';
+import {
+  type AspectRatioMode,
+  SPEAKER_COLORS,
+  type SubtitleCue,
+  type SubtitleStyleConfig,
+  type TopLabelStyle,
+  type TranscriptWord,
+} from '../types';
 
 export type HardsubBitrate = 'compact' | 'standard' | 'high';
 export type HardsubEngineMode = 'auto-mp4' | 'compat';
@@ -130,10 +136,259 @@ function computeAnimTransform(
   const easeOut = 1 - Math.pow(1 - t, 3);
   if (animation === 'fade') return { alpha: easeOut, scale: 1, offsetY: 0 };
   if (animation === 'pop') {
-    const scale = t < 0.7 ? 0.86 + (t / 0.7) * 0.17 : 1.03 - ((t - 0.7) / 0.3) * 0.03;
+    const scale = t < 0.7 ? 0.86 + (t / 0.7) * 0.18 : 1.04 - ((t - 0.7) / 0.3) * 0.04;
     return { alpha: Math.min(1, t * 1.6), scale, offsetY: 0 };
   }
   return { alpha: easeOut, scale: 1, offsetY: Math.round((1 - easeOut) * 18) };
+}
+
+/**
+ * Draws special Captiono container surfaces: Frosted Glass, Indigo Glass, Dark Glass,
+ * Diagonal Gradient Pill, Brushed Gold Label, or Vector Spiral Notebook Paper!
+ */
+function drawStyledContainer(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  boxW: number,
+  boxH: number,
+  radius: number,
+  style: SubtitleStyleConfig,
+  canvasW: number,
+  canvasH: number,
+  bgCanvas?: HTMLCanvasElement | null
+) {
+  const preset = style.preset;
+
+  // 1) Frosted Glassmorphism (Glass Frost / Indigo / Dark)
+  if (preset === 'glass-frost' || preset === 'glass-indigo' || preset === 'glass-dark') {
+    ctx.save();
+    drawRoundedRect(ctx, x, y, boxW, boxH, radius);
+    ctx.clip();
+
+    // Real backdrop blur if underlying video canvas is provided (during Hardsub export!)
+    if (bgCanvas) {
+      ctx.save();
+      ctx.filter = 'blur(14px) saturate(1.25)';
+      ctx.drawImage(bgCanvas, 0, 0, canvasW, canvasH);
+      ctx.restore();
+    }
+
+    // Frosted glass tint fill
+    const fillCol =
+      preset === 'glass-indigo'
+        ? hexToRgba(style.boxColor || '#1e3a8a', Math.max(0.42, style.boxOpacity))
+        : preset === 'glass-dark'
+          ? hexToRgba(style.boxColor || '#0f172a', Math.max(0.55, style.boxOpacity))
+          : `rgba(255, 255, 255, ${Math.max(0.18, Math.min(0.45, style.boxOpacity))})`;
+    ctx.fillStyle = fillCol;
+    ctx.fillRect(x, y, boxW, boxH);
+
+    // Subtle top specular glass reflection sheen
+    const sheen = ctx.createLinearGradient(x, y, x, y + boxH * 0.55);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(x, y, boxW, boxH * 0.55);
+    ctx.restore();
+
+    // Crisp luminous glass border + outer glow
+    ctx.save();
+    drawRoundedRect(ctx, x, y, boxW, boxH, radius);
+    ctx.lineWidth = Math.max(1.5, Math.round(boxH * 0.025));
+    if (preset === 'glass-indigo') {
+      ctx.strokeStyle = style.highlightColor || '#60a5fa';
+      ctx.shadowColor = style.highlightColor || '#60a5fa';
+      ctx.shadowBlur = 12;
+    } else if (preset === 'glass-dark') {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 10;
+    } else {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+      ctx.shadowBlur = 12;
+    }
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // 2) Vibrant Gradient Pill
+  if (preset === 'gradient-pill') {
+    ctx.save();
+    const grad = ctx.createLinearGradient(x, y, x + boxW, y + boxH);
+    grad.addColorStop(0, style.highlightColor || '#ec4899');
+    grad.addColorStop(0.52, '#8b5cf6');
+    grad.addColorStop(1, style.boxColor || '#3b82f6');
+    ctx.shadowColor = 'rgba(139, 92, 246, 0.45)';
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = grad;
+    drawRoundedRect(ctx, x, y, boxW, boxH, radius);
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // 3) Metallic Gold Label
+  if (preset === 'gold-label') {
+    ctx.save();
+    ctx.shadowColor = 'rgba(245, 158, 11, 0.45)';
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = hexToRgba(style.boxColor || '#0c0a09', style.boxOpacity);
+    drawRoundedRect(ctx, x, y, boxW, boxH, radius);
+    ctx.fill();
+
+    const goldGrad = ctx.createLinearGradient(x, y, x + boxW, y + boxH);
+    goldGrad.addColorStop(0, '#fef08a');
+    goldGrad.addColorStop(0.45, '#f59e0b');
+    goldGrad.addColorStop(0.75, '#fde047');
+    goldGrad.addColorStop(1, '#b45309');
+    ctx.lineWidth = Math.max(2.5, Math.round(boxH * 0.04));
+    ctx.strokeStyle = goldGrad;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  // 4) Spiral Notebook Paper Card (vector reproduction of Captiono's notebook shape!)
+  if (preset === 'notebook-paper') {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 4;
+    ctx.fillStyle = hexToRgba(style.boxColor || '#ffffff', Math.max(0.92, style.boxOpacity));
+    drawRoundedRect(ctx, x, y, boxW, boxH, Math.min(12, radius));
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#1e293b';
+    ctx.stroke();
+
+    // Subtle ruled horizontal line
+    ctx.strokeStyle = 'rgba(59, 130, 246, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 10, y + boxH - 10);
+    ctx.lineTo(x + boxW - 10, y + boxH - 10);
+    ctx.stroke();
+
+    // Spiral metal rings across the top edge
+    const ringStep = Math.max(22, Math.round(boxH * 0.36));
+    const ringCount = Math.max(3, Math.floor((boxW - 24) / ringStep));
+    const startRx = x + (boxW - (ringCount - 1) * ringStep) / 2;
+    const holeR = Math.max(2.5, Math.round(boxH * 0.048));
+    const loopR = Math.max(6, Math.round(boxH * 0.12));
+
+    for (let i = 0; i < ringCount; i++) {
+      const rx = startRx + i * ringStep;
+      // Punch hole dot
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(rx, y + holeR * 2.4, holeR, 0, Math.PI * 2);
+      ctx.fill();
+      // Wire loop arc
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = Math.max(1.8, holeR * 0.65);
+      ctx.beginPath();
+      ctx.arc(rx, y + holeR * 0.6, loopR, Math.PI * 0.9, Math.PI * 2.15);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Default solid rounded box
+  ctx.fillStyle = hexToRgba(style.boxColor, style.boxOpacity);
+  drawRoundedRect(ctx, x, y, boxW, boxH, radius);
+  ctx.fill();
+}
+
+/**
+ * Draws optional Captiono-style Pinned Header Label at the top of the video (e.g. "۳ نکته طلایی...")
+ */
+function drawTopPinnedLabel(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  text: string,
+  labelStyle: TopLabelStyle,
+  fontFamily: string,
+  bgCanvas?: HTMLCanvasElement | null
+) {
+  const clean = text.trim();
+  if (!clean) return;
+  const fSize = Math.max(15, Math.min(44, Math.round(Math.min(w, h) * 0.036)));
+  const fontStack = `"${fontFamily}", Vazirmatn, Tahoma, sans-serif`;
+
+  ctx.save();
+  ctx.font = `800 ${fSize}px ${fontStack}`;
+  const rtl = isRtlText(clean);
+  ctx.direction = rtl ? 'rtl' : 'ltr';
+  const maxW = w * 0.84;
+  const lines = wrapLines(ctx, clean, maxW);
+  if (!lines.length) {
+    ctx.restore();
+    return;
+  }
+
+  const lineH = Math.round(fSize * 1.38);
+  const padX = Math.round(fSize * 0.72);
+  const padY = Math.round(fSize * 0.36);
+  const widest = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width)));
+  const boxW = widest + padX * 2;
+  const boxH = lines.length * lineH + padY * 2;
+  const boxX = (w - boxW) / 2;
+  const boxY = Math.round(h * 0.065);
+  const radius = Math.round(fSize * 0.65);
+
+  const mappedPreset =
+    labelStyle === 'glass'
+      ? 'glass-frost'
+      : labelStyle === 'gradient'
+        ? 'gradient-pill'
+        : labelStyle === 'gold'
+          ? 'gold-label'
+          : labelStyle === 'neon'
+            ? 'glass-indigo'
+            : 'box';
+
+  drawStyledContainer(
+    ctx,
+    boxX,
+    boxY,
+    boxW,
+    boxH,
+    radius,
+    {
+      preset: mappedPreset,
+      boxColor: labelStyle === 'dark' ? '#090d18' : '#0f172a',
+      boxOpacity: labelStyle === 'glass' ? 0.24 : 0.82,
+      highlightColor: labelStyle === 'neon' ? '#4ade80' : '#ec4899',
+    } as SubtitleStyleConfig,
+    w,
+    h,
+    bgCanvas
+  );
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = labelStyle === 'gold' ? '#fef3c7' : '#ffffff';
+  if (labelStyle === 'neon') {
+    ctx.shadowColor = '#4ade80';
+    ctx.shadowBlur = 12;
+  } else {
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 4;
+  }
+  lines.forEach((ln, idx) => {
+    ctx.fillText(ln, w / 2, boxY + padY + lineH * (idx + 0.5));
+  });
+  ctx.restore();
 }
 
 interface RenderLine {
@@ -153,9 +408,15 @@ export function drawSubtitleOnCanvas(
   cue: SubtitleCue | null,
   currentTime: number,
   style: SubtitleStyleConfig,
-  nextCue?: SubtitleCue | null
+  nextCue?: SubtitleCue | null,
+  bgCanvas?: HTMLCanvasElement | null
 ) {
-  // 1) Watermark
+  // 0) Top Pinned Header Label (Captiono-style top glass/gold/gradient title)
+  if (style.topLabelText?.trim()) {
+    drawTopPinnedLabel(ctx, w, h, style.topLabelText, style.topLabelStyle || 'glass', style.fontFamily, bgCanvas);
+  }
+
+  // 1) Optional Watermark
   if (style.watermarkText.trim()) {
     ctx.save();
     const wmSize = Math.max(14, Math.round(Math.min(w, h) * 0.026));
@@ -178,7 +439,7 @@ export function drawSubtitleOnCanvas(
 
   if (!cue || !cue.text.trim()) return;
 
-  // Per-cue overrides (Speaker color, custom color, top position)
+  const preset = style.preset;
   const effectiveTextColor =
     cue.customColor ||
     (cue.speaker && cue.speaker !== '1' ? SPEAKER_COLORS[cue.speaker].color : style.textColor);
@@ -218,7 +479,7 @@ export function drawSubtitleOnCanvas(
     activeWordsSubset = chosen;
   } else if (displayMode === 'word-by-word' && timedWords.length > 0) {
     const chosen =
-      timedWords.find((wd) => effTime >= wd.start - 0.04 && effTime <= wd.end + 0.06) ||
+      timedWords.find((wd) => effTime >= wd.start - 0.04 && wd.end + 0.06 >= effTime) ||
       timedWords.find((wd) => effTime < wd.start) ||
       timedWords[timedWords.length - 1];
     activePrimaryText = chosen.text;
@@ -239,8 +500,17 @@ export function drawSubtitleOnCanvas(
 
   const bottomMargin = Math.round(h * (effectiveYPct / 100));
 
+  const isCaptionoDynamicPreset =
+    preset === 'viral-pill' ||
+    preset === 'viral-yellow-pop' ||
+    preset === 'dynamic-spotlight' ||
+    preset === 'viral-duo';
+
   const useWordHighlight =
-    (displayMode === 'karaoke' || (style.karaokeHighlight && displayMode === 'chunks')) &&
+    (displayMode === 'karaoke' || (style.karaokeHighlight && displayMode === 'chunks') || isCaptionoDynamicPreset) &&
+    displayMode !== 'word-by-word' &&
+    displayMode !== 'progressive' &&
+    displayMode !== 'scroll-lines' &&
     timedWords.length > 0 &&
     timedWords.length <= 36;
 
@@ -249,8 +519,8 @@ export function drawSubtitleOnCanvas(
     ctx.font = `${style.fontWeight} ${primarySize}px ${fontStack}`;
     ctx.textBaseline = 'middle';
     const rtl = isRtlText(activePrimaryText);
-    const lineHeight = Math.round(primarySize * 1.42);
-    const spaceW = ctx.measureText(' ').width;
+    const lineHeight = Math.round(primarySize * 1.48);
+    const spaceW = ctx.measureText(' ').width * 1.15;
 
     const wordLines: Array<Array<{ text: string; start: number; end: number; width: number }>> = [];
     let curLine: Array<{ text: string; start: number; end: number; width: number }> = [];
@@ -278,8 +548,8 @@ export function drawSubtitleOnCanvas(
 
     ctx.font = `${style.fontWeight} ${primarySize}px ${fontStack}`;
     const secLineH = Math.round(secondarySize * 1.38);
-    const padX = Math.round(primarySize * 0.58);
-    const padY = Math.round(primarySize * 0.34);
+    const padX = Math.round(primarySize * 0.62);
+    const padY = Math.round(primarySize * 0.36);
     const blockH = wordLines.length * lineHeight + secondaryLines.length * secLineH + padY * 2;
     const startY = Math.max(12, Math.min(h - blockH - 12, h - blockH - bottomMargin)) + anim.offsetY;
 
@@ -299,9 +569,7 @@ export function drawSubtitleOnCanvas(
       const widestSec = Math.max(0, ...secondaryLines.map((s) => ctx.measureText(s).width));
       ctx.font = `${style.fontWeight} ${primarySize}px ${fontStack}`;
       const boxW = Math.min(w - 16, Math.max(widestPrimary, widestSec) + padX * 2);
-      ctx.fillStyle = hexToRgba(style.boxColor, style.boxOpacity);
-      drawRoundedRect(ctx, (w - boxW) / 2, startY, boxW, blockH, style.boxRadius);
-      ctx.fill();
+      drawStyledContainer(ctx, (w - boxW) / 2, startY, boxW, blockH, style.boxRadius, style, w, h, bgCanvas);
     }
 
     wordLines.forEach((ln, lineIdx) => {
@@ -313,8 +581,21 @@ export function drawSubtitleOnCanvas(
 
       for (const wd of ln) {
         const isActive = effTime >= wd.start - 0.04 && effTime <= wd.end + 0.06;
+        const isSpoken = effTime >= wd.start - 0.04;
         ctx.save();
-        if (isActive && !style.boxEnabled) {
+
+        // 1) Captiono's signature #1 style: solid vibrant purple/colored pill behind active word!
+        if (preset === 'viral-pill' && isActive) {
+          const pillPadX = Math.round(primarySize * 0.28);
+          const pillH = Math.round(primarySize * 1.24);
+          const px = rtl ? cursorX - wd.width - pillPadX : cursorX - pillPadX;
+          ctx.shadowColor = hexToRgba(style.highlightColor, 0.55);
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = style.highlightColor;
+          drawRoundedRect(ctx, px, y - pillH / 2, wd.width + pillPadX * 2, pillH, Math.round(primarySize * 0.28));
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        } else if (isActive && !style.boxEnabled && preset === 'karaoke') {
           const pillPadX = Math.round(primarySize * 0.22);
           const pillH = Math.round(primarySize * 1.18);
           const px = rtl ? cursorX - wd.width - pillPadX : cursorX - pillPadX;
@@ -322,17 +603,62 @@ export function drawSubtitleOnCanvas(
           drawRoundedRect(ctx, px, y - pillH / 2, wd.width + pillPadX * 2, pillH, Math.round(primarySize * 0.22));
           ctx.fill();
         }
-        if (style.outlineWidth > 0) {
+
+        // 2) Captiono Dynamic Neon Yellow / Spotlight progressive illumination
+        let wordColor = effectiveTextColor;
+        let wordAlpha = anim.alpha;
+
+        if (preset === 'viral-yellow-pop') {
+          if (isSpoken) {
+            wordColor = style.highlightColor; // Luminous yellow
+            ctx.shadowColor = style.highlightColor;
+            ctx.shadowBlur = isActive ? 22 : 12;
+          } else {
+            wordAlpha = anim.alpha * 0.42;
+            ctx.shadowColor = 'rgba(0,0,0,0.85)';
+            ctx.shadowBlur = 10;
+          }
+        } else if (preset === 'dynamic-spotlight') {
+          if (isActive) {
+            wordColor = style.highlightColor;
+            ctx.shadowColor = 'rgba(255,255,255,0.65)';
+            ctx.shadowBlur = 16;
+          } else if (isSpoken) {
+            wordAlpha = anim.alpha * 0.88;
+            ctx.shadowColor = 'rgba(0,0,0,0.85)';
+            ctx.shadowBlur = 10;
+          } else {
+            wordAlpha = anim.alpha * 0.36;
+          }
+        } else if (preset === 'viral-pill') {
+          wordColor = effectiveTextColor;
+          ctx.shadowColor = 'rgba(0,0,0,0.85)';
+          ctx.shadowBlur = isActive ? 4 : style.shadowBlur;
+        } else {
+          wordColor = isActive ? style.highlightColor : effectiveTextColor;
+          if (style.shadowBlur > 0) {
+            ctx.shadowColor = 'rgba(0,0,0,0.88)';
+            ctx.shadowBlur = style.shadowBlur;
+          }
+        }
+
+        ctx.globalAlpha = wordAlpha;
+
+        // Subtle pop zoom on active word for dynamic presets
+        if (isActive && (preset === 'viral-yellow-pop' || preset === 'dynamic-spotlight')) {
+          const cx = rtl ? cursorX - wd.width / 2 : cursorX + wd.width / 2;
+          ctx.translate(cx, y);
+          ctx.scale(1.07, 1.07);
+          ctx.translate(-cx, -y);
+        }
+
+        if (style.outlineWidth > 0 && !(preset === 'viral-pill' && isActive)) {
           ctx.lineJoin = 'round';
           ctx.lineWidth = Math.max(2, Math.round(style.outlineWidth * (primarySize / 34)));
           ctx.strokeStyle = style.outlineColor;
+          ctx.strokeText(wd.text, cursorX, y);
         }
-        if (style.shadowBlur > 0) {
-          ctx.shadowColor = 'rgba(0,0,0,0.88)';
-          ctx.shadowBlur = style.shadowBlur;
-        }
-        ctx.fillStyle = isActive ? style.highlightColor : effectiveTextColor;
-        if (style.outlineWidth > 0) ctx.strokeText(wd.text, cursorX, y);
+        ctx.fillStyle = wordColor;
         ctx.fillText(wd.text, cursorX, y);
         ctx.restore();
         cursorX += rtl ? -(wd.width + spaceW) : wd.width + spaceW;
@@ -360,6 +686,7 @@ export function drawSubtitleOnCanvas(
     return;
   }
 
+  // Standard, Glass, Neon Aura, Gradient, Gold, Notebook, Typewriter, Chunks, Word-by-Word, Scroll-Lines
   const blocks: Array<{ text: string; isSecondary: boolean; dimmed?: boolean }> = [];
   if (displayMode === 'scroll-lines') {
     blocks.push({ text: activePrimaryText, isSecondary: false });
@@ -401,8 +728,8 @@ export function drawSubtitleOnCanvas(
     return;
   }
 
-  const padX = Math.round(effPrimarySize * 0.62);
-  const padY = Math.round(effPrimarySize * 0.36);
+  const padX = Math.round(effPrimarySize * 0.72);
+  const padY = preset === 'notebook-paper' ? Math.round(effPrimarySize * 0.52) : Math.round(effPrimarySize * 0.38);
   const totalLinesH = renderLines.reduce((acc, l) => acc + l.lineHeight, 0);
   const blockH = totalLinesH + padY * 2;
   const startY = Math.max(12, Math.min(h - blockH - 12, h - blockH - bottomMargin)) + anim.offsetY;
@@ -420,14 +747,21 @@ export function drawSubtitleOnCanvas(
     widest = Math.max(widest, ctx.measureText(l.text).width);
   }
 
-  if (style.boxEnabled && style.preset !== 'reels') {
+  const hasContainer =
+    style.boxEnabled ||
+    preset === 'glass-frost' ||
+    preset === 'glass-indigo' ||
+    preset === 'glass-dark' ||
+    preset === 'gradient-pill' ||
+    preset === 'gold-label' ||
+    preset === 'notebook-paper';
+
+  if (hasContainer && preset !== 'reels') {
     const boxW = Math.min(w - 16, widest + padX * 2);
-    ctx.fillStyle = hexToRgba(style.boxColor, style.boxOpacity);
-    drawRoundedRect(ctx, (w - boxW) / 2, startY, boxW, blockH, style.boxRadius);
-    ctx.fill();
+    drawStyledContainer(ctx, (w - boxW) / 2, startY, boxW, blockH, style.boxRadius, style, w, h, bgCanvas);
   }
 
-  let curY = startY + padY;
+  let curY = startY + padY + (preset === 'notebook-paper' ? Math.round(effPrimarySize * 0.12) : 0);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -437,9 +771,9 @@ export function drawSubtitleOnCanvas(
     ctx.font = `${l.isSecondary ? 500 : style.fontWeight} ${l.fontSize}px ${fontStack}`;
     ctx.direction = l.rtl ? 'rtl' : 'ltr';
 
-    if (style.boxEnabled && style.preset === 'reels' && !l.dimmed) {
+    if (style.boxEnabled && preset === 'reels' && !l.dimmed) {
       const tw = ctx.measureText(l.text).width;
-      const pillW = Math.min(w - 16, tw + padX * 1.6);
+      const pillW = Math.min(w - 16, tw + padX * 1.4);
       const pillH = l.lineHeight * 0.92;
       ctx.fillStyle = hexToRgba(l.isSecondary ? '#0f172a' : style.boxColor, style.boxOpacity);
       drawRoundedRect(ctx, (w - pillW) / 2, yCenter - pillH / 2, pillW, pillH, style.boxRadius);
@@ -447,20 +781,45 @@ export function drawSubtitleOnCanvas(
     }
 
     ctx.save();
-    if (style.outlineWidth > 0 && !l.dimmed) {
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(2, Math.round(style.outlineWidth * (l.fontSize / 36)));
-      ctx.strokeStyle = style.outlineColor;
+    if (preset === 'neon-aura' && !l.dimmed) {
+      // Multi-pass radiant neon aura glow
+      ctx.shadowColor = style.highlightColor || '#4ade80';
+      ctx.shadowBlur = 26;
+      ctx.fillStyle = style.highlightColor || '#4ade80';
+      ctx.fillText(l.text, w / 2, yCenter);
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = l.color;
+      ctx.fillText(l.text, w / 2, yCenter);
+    } else {
+      if (style.outlineWidth > 0 && !l.dimmed) {
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(2, Math.round(style.outlineWidth * (l.fontSize / 36)));
+        ctx.strokeStyle = style.outlineColor;
+      }
+      if (style.shadowBlur > 0) {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+        ctx.shadowBlur = style.shadowBlur;
+      }
+      ctx.fillStyle = l.color;
+      if (style.outlineWidth > 0 && !l.dimmed) {
+        ctx.strokeText(l.text, w / 2, yCenter);
+      }
+      ctx.fillText(l.text, w / 2, yCenter);
     }
-    if (style.shadowBlur > 0) {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
-      ctx.shadowBlur = style.shadowBlur;
+
+    // Blinking typewriter caret on the last primary line
+    if (preset === 'typewriter-cursor' && !l.isSecondary && i === renderLines.length - 1) {
+      const blinkOn = Math.floor(effTime * 3.2) % 2 === 0;
+      if (blinkOn) {
+        const tw = ctx.measureText(l.text).width;
+        const caretX = l.rtl ? w / 2 - tw / 2 - 6 : w / 2 + tw / 2 + 6;
+        const caretH = Math.round(l.fontSize * 1.1);
+        ctx.shadowColor = style.highlightColor || '#f43f5e';
+        ctx.shadowBlur = 8;
+        ctx.fillStyle = style.highlightColor || '#f43f5e';
+        ctx.fillRect(caretX - 2, yCenter - caretH / 2, 4, caretH);
+      }
     }
-    ctx.fillStyle = l.color;
-    if (style.outlineWidth > 0 && !l.dimmed) {
-      ctx.strokeText(l.text, w / 2, yCenter);
-    }
-    ctx.fillText(l.text, w / 2, yCenter);
     ctx.restore();
 
     curY += l.lineHeight;
@@ -525,10 +884,6 @@ async function seekVideoPrecise(video: HTMLVideoElement, timeSec: number): Promi
   });
 }
 
-/**
- * Fast Offline Real MP4 Renderer using WebCodecs (H.264 + AAC) + mp4-muxer.
- * Produces a 100% standard MP4 playable on iOS, Instagram, Telegram & Android.
- */
 async function burnSubtitlesWebCodecsMp4(
   videoBlob: Blob,
   cues: SubtitleCue[],
@@ -569,7 +924,6 @@ async function burnSubtitlesWebCodecsMp4(
     const fps = 25;
     const videoBitrate = options.bitrate === 'high' ? 7_500_000 : options.bitrate === 'compact' ? 2_000_000 : 4_000_000;
 
-    // Pick supported H.264 codec profile
     const avcCandidates = ['avc1.640028', 'avc1.4d002a', 'avc1.42001f'];
     let chosenCodec = '';
     for (const c of avcCandidates) {
@@ -587,7 +941,6 @@ async function burnSubtitlesWebCodecsMp4(
     }
     if (!chosenCodec) throw new Error('WEBCODECS_UNSUPPORTED');
 
-    // Decode & check AAC AudioEncoder support
     let decodedAudio: AudioBuffer | null = null;
     let canEncodeAudio = false;
     if (typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
@@ -616,7 +969,10 @@ async function burnSubtitlesWebCodecsMp4(
     const muxer = new Muxer({
       target,
       video: { codec: 'avc', width, height },
-      audio: canEncodeAudio && decodedAudio ? { codec: 'aac', numberOfChannels: audioChannels, sampleRate: decodedAudio.sampleRate } : undefined,
+      audio:
+        canEncodeAudio && decodedAudio
+          ? { codec: 'aac', numberOfChannels: audioChannels, sampleRate: decodedAudio.sampleRate }
+          : undefined,
       fastStart: 'in-memory',
       firstTimestampBehavior: 'offset',
     });
@@ -628,13 +984,7 @@ async function burnSubtitlesWebCodecsMp4(
         encodeErr = e instanceof Error ? e : new Error(String(e));
       },
     });
-    videoEncoder.configure({
-      codec: chosenCodec,
-      width,
-      height,
-      bitrate: videoBitrate,
-      framerate: fps,
-    });
+    videoEncoder.configure({ codec: chosenCodec, width, height, bitrate: videoBitrate, framerate: fps });
 
     let audioEncoder: AudioEncoder | null = null;
     if (canEncodeAudio && decodedAudio) {
@@ -658,6 +1008,12 @@ async function burnSubtitlesWebCodecsMp4(
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('عدم دسترسی به Canvas 2D');
 
+    // Offscreen background canvas for real frosted glass blur!
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = width;
+    bgCanvas.height = height;
+    const bgCtx = bgCanvas.getContext('2d');
+
     if (document.fonts?.ready) {
       await document.fonts.ready.catch(() => {});
     }
@@ -673,15 +1029,14 @@ async function burnSubtitlesWebCodecsMp4(
       await seekVideoPrecise(video, t);
 
       drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
+      if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
+
       const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
       const cue = cueIdx >= 0 ? cues[cueIdx] : null;
       const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
-      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue);
+      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue, bgCanvas);
 
-      const frame = new VideoFrame(canvas, {
-        timestamp: i * frameDurationUs,
-        duration: frameDurationUs,
-      });
+      const frame = new VideoFrame(canvas, { timestamp: i * frameDurationUs, duration: frameDurationUs });
       videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
       frame.close();
 
@@ -697,7 +1052,6 @@ async function burnSubtitlesWebCodecsMp4(
     await videoEncoder.flush();
     videoEncoder.close();
 
-    // Encode trimmed audio track in planar Float32 chunks
     if (audioEncoder && decodedAudio) {
       const sr = decodedAudio.sampleRate;
       const startSample = Math.floor(startSec * sr);
@@ -744,13 +1098,11 @@ export async function burnSubtitlesToVideo(
   cues: SubtitleCue[],
   options: HardsubRenderOptions
 ): Promise<{ blob: Blob; ext: string }> {
-  // Try Fast Real MP4 WebCodecs engine first when requested & supported
   if ((options.engineMode || 'auto-mp4') === 'auto-mp4' && isWebCodecsMp4Supported()) {
     try {
       return await burnSubtitlesWebCodecsMp4(videoBlob, cues, options);
     } catch (err) {
       if (options.signal?.aborted) throw err;
-      // Seamless fallback to MediaRecorder if codec/device rejected WebCodecs
       console.warn('WebCodecs MP4 fallback to MediaRecorder:', err);
     }
   }
@@ -795,6 +1147,11 @@ export async function burnSubtitlesToVideo(
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('عدم دسترسی به Canvas 2D');
+
+    const bgCanvas = document.createElement('canvas');
+    bgCanvas.width = width;
+    bgCanvas.height = height;
+    const bgCtx = bgCanvas.getContext('2d');
 
     if (document.fonts?.ready) {
       await document.fonts.ready.catch(() => {});
@@ -857,10 +1214,11 @@ export async function burnSubtitlesToVideo(
         return;
       }
       drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio);
+      if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
       const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
       const cue = cueIdx >= 0 ? cues[cueIdx] : null;
       const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
-      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue);
+      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue, bgCanvas);
       options.onProgress?.(Math.min(0.99, (t - startSec) / clipDur), t - startSec, clipDur, 'MediaRecorder');
       rafId = requestAnimationFrame(renderLoop);
     };

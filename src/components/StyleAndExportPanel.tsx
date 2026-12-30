@@ -22,13 +22,21 @@ import {
   BUILTIN_FONTS,
   DISPLAY_MODE_OPTIONS,
   type DownloadProgress,
+  type PresetCategory,
   STYLE_PRESETS,
   type StylePresetId,
   type SubtitleAnimation,
   type SubtitleCue,
   type SubtitleProject,
   type SubtitleStyleConfig,
+  type TopLabelStyle,
 } from '../types';
+import {
+  deleteCustomStyleTemplate,
+  loadSavedStyles,
+  saveCustomStyleTemplate,
+  type SavedStyleTemplate,
+} from '../utils/savedStyles';
 import { cuesToAss, cuesToPlainText, cuesToSrt, cuesToVtt, formatShortTime } from '../subtitles/formats';
 import {
   burnSubtitlesToVideo,
@@ -90,6 +98,9 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   const [copied, setCopied] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [customFonts, setCustomFonts] = useState<Array<{ id: string; family: string; fileName: string }>>([]);
+  const [presetCat, setPresetCat] = useState<PresetCategory | 'saved'>('all');
+  const [savedTemplates, setSavedTemplates] = useState<SavedStyleTemplate[]>(() => loadSavedStyles());
+  const [newTemplateName, setNewTemplateName] = useState('');
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -293,23 +304,162 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Palette size={16} />
-            <h3>استایل‌های آماده (پیش‌نمایش زنده روی ویدیو)</h3>
+            <h3>استایل‌های آماده (سبک کپشنو — پیش‌نمایش زنده روی ویدیو)</h3>
           </div>
-          <div className="preset-grid">
-            {(Object.keys(STYLE_PRESETS) as StylePresetId[]).map((pid) => {
-              const p = STYLE_PRESETS[pid];
-              return (
+
+          {/* Captiono-style Category Tabs */}
+          <div className="preset-cat-tabs">
+            {(
+              [
+                ['all', 'همه'],
+                ['popular', 'محبوب'],
+                ['dynamic', 'پویا ✨'],
+                ['glass', 'شیشه‌ای'],
+                ['labels', 'برچسب خاص'],
+                ['saved', `ذخیره‌شده (${savedTemplates.length})`],
+              ] as Array<[PresetCategory | 'saved', string]>
+            ).map(([catId, catLabel]) => (
+              <button
+                key={catId}
+                type="button"
+                className={`pill-btn ${presetCat === catId ? 'active' : ''}`}
+                onClick={() => setPresetCat(catId)}
+              >
+                {catLabel}
+              </button>
+            ))}
+          </div>
+
+          {presetCat === 'saved' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="inline-form">
+                <input
+                  type="text"
+                  placeholder="نام قالب اختصاصی شما (مثلاً ریلز پیج من)..."
+                  value={newTemplateName}
+                  onChange={(e) => setNewTemplateName(e.target.value)}
+                />
                 <button
-                  key={pid}
                   type="button"
-                  className={`preset-card ${style.preset === pid ? 'active' : ''}`}
-                  onClick={() => onUpdateStyle(p.patch)}
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    const next = saveCustomStyleTemplate(newTemplateName || 'قالب اختصاصی', style);
+                    setSavedTemplates(next);
+                    setNewTemplateName('');
+                    flashSaved('قالب استایل فعلی شما ذخیره شد!');
+                  }}
                 >
-                  <strong>{p.label}</strong>
-                  <span>{p.desc}</span>
+                  ذخیره استایل فعلی
                 </button>
-              );
-            })}
+              </div>
+              {savedTemplates.length === 0 ? (
+                <div className="empty-mini">هنوز قالبی ذخیره نکرده‌اید. تنظیمات دلخواهتان را بچینید و ذخیره کنید.</div>
+              ) : (
+                <div className="preset-grid">
+                  {savedTemplates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="preset-card"
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => onUpdateStyle(tpl.style)}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong>{tpl.name}</strong>
+                        <button
+                          type="button"
+                          className="icon-btn-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSavedTemplates(deleteCustomStyleTemplate(tpl.id));
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                      <span>{STYLE_PRESETS[tpl.style.preset]?.label || tpl.style.preset} • {tpl.style.fontFamily}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="preset-visual-grid">
+              {(Object.keys(STYLE_PRESETS) as StylePresetId[])
+                .filter((pid) => presetCat === 'all' || STYLE_PRESETS[pid].category === presetCat)
+                .map((pid) => {
+                  const p = STYLE_PRESETS[pid];
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      className={`preset-visual-card ${style.preset === pid ? 'active' : ''}`}
+                      onClick={() => onUpdateStyle(p.patch)}
+                      title={p.desc}
+                    >
+                      {p.badge && <span className="preset-mini-badge">{p.badge}</span>}
+                      <div className={`preset-swatch swatch-${pid}`}>
+                        {pid === 'viral-pill' ? (
+                          <span>
+                            فقط با <mark>یک</mark> ضربه
+                          </span>
+                        ) : pid === 'viral-yellow-pop' ? (
+                          <span>
+                            <mark>فقط با یک</mark> <em className="dim">ضربه</em>
+                          </span>
+                        ) : pid === 'dynamic-spotlight' ? (
+                          <span>
+                            <mark>فقط با</mark> <em className="dim">یک ضربه</em>
+                          </span>
+                        ) : pid === 'viral-duo' ? (
+                          <span>
+                            فقط با <mark>یک ضربه</mark>
+                          </span>
+                        ) : pid === 'typewriter-cursor' ? (
+                          <span>
+                            اضافه کردن<i className="caret" />
+                          </span>
+                        ) : (
+                          <span>فقط با یک ضربه</span>
+                        )}
+                      </div>
+                      <strong className="preset-visual-name">{p.label}</strong>
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+
+        {/* Captiono-style Top Pinned Hook Title Label */}
+        <div className="section-card">
+          <div className="section-head compact">
+            <Sparkles size={16} />
+            <h3>برچسب عنوان ثابت بالای ویدیو (تیتر قلاب ریلز)</h3>
+          </div>
+          <div className="form-grid-2">
+            <label className="field">
+              <span>متن تیتر بالا (اختیاری)</span>
+              <input
+                type="text"
+                dir="auto"
+                placeholder="مثلاً: اضافه کردن قالب حرفه‌ای..."
+                value={style.topLabelText || ''}
+                onChange={(e) => onUpdateStyle({ topLabelText: e.target.value })}
+              />
+            </label>
+            <label className="field">
+              <span>استایل برچسب بالا</span>
+              <select
+                value={style.topLabelStyle || 'glass'}
+                onChange={(e) => onUpdateStyle({ topLabelStyle: e.target.value as TopLabelStyle })}
+              >
+                <option value="glass">شیشه‌ای مات (Glass)</option>
+                <option value="dark">مشکی کلاسیک</option>
+                <option value="gradient">گرادیان رنگی</option>
+                <option value="gold">برچسب طلایی لوکس</option>
+                <option value="neon">شیشه نئون درخشان</option>
+              </select>
+            </label>
           </div>
         </div>
 

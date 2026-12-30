@@ -45,12 +45,34 @@ export interface DownloadProgress {
   phase: 'downloading' | 'loading';
 }
 
-export type StylePresetId = 'cinema' | 'box' | 'reels' | 'karaoke' | 'bilingual' | 'minimal';
+export type StylePresetId =
+  | 'viral-pill'
+  | 'viral-yellow-pop'
+  | 'dynamic-spotlight'
+  | 'typewriter-cursor'
+  | 'glass-frost'
+  | 'glass-indigo'
+  | 'glass-dark'
+  | 'neon-aura'
+  | 'gradient-pill'
+  | 'gold-label'
+  | 'notebook-paper'
+  | 'viral-duo'
+  | 'box'
+  | 'cinema'
+  | 'reels'
+  | 'karaoke'
+  | 'bilingual'
+  | 'minimal';
+
+export type PresetCategory = 'all' | 'popular' | 'dynamic' | 'glass' | 'labels';
+
 export type SubtitleDisplayMode = 'full' | 'chunks' | 'word-by-word' | 'progressive' | 'karaoke' | 'scroll-lines';
 export type SubtitleAnimation = 'none' | 'fade' | 'pop' | 'slide';
 export type AspectRatioMode = 'original' | '9:16' | '1:1' | '16:9';
 export type FontFamilyChoice = string;
 export type BilingualOrder = 'translated-top' | 'original-top';
+export type TopLabelStyle = 'glass' | 'dark' | 'gradient' | 'gold' | 'neon';
 
 export const BUILTIN_FONTS: Array<{ family: string; label: string }> = [
   { family: 'Vazirmatn', label: 'وزیرمتن (استاندارد و خوانا)' },
@@ -68,7 +90,7 @@ export const DISPLAY_MODE_OPTIONS: Array<{ id: SubtitleDisplayMode; label: strin
   { id: 'chunks', label: 'تکه‌تکه (۲ تا ۴ کلمه‌ای)', shortLabel: 'تکه‌تکه', desc: 'نمایش پیاپی تکه‌های کوتاه ۲ تا ۴ کلمه‌ای (عالی برای ریلز و شورتس)' },
   { id: 'word-by-word', label: 'تک‌کلمه‌ای (پاپ سریع)', shortLabel: 'تک‌کلمه', desc: 'هر کلمه به‌تنهایی و همگام با گوینده نمایش داده می‌شود' },
   { id: 'progressive', label: 'تایپی / انباشتی', shortLabel: 'تایپی', desc: 'کلمات یکی‌یکی ظاهر می‌شوند و تا پایان جمله روی صفحه می‌مانند' },
-  { id: 'karaoke', label: 'کارائوکه (هایلایت کلمه)', shortLabel: 'کارائوکه', desc: 'جمله کامل نمایش داده می‌شود و کلمه فعال رنگی می‌شود' },
+  { id: 'karaoke', label: 'کارائوکه (هایلایت کلمه)', shortLabel: 'کارائوکه', desc: 'جمله کامل نمایش داده می‌شود و کلمه فعال رنگی یا کپسولی می‌شود' },
   { id: 'scroll-lines', label: 'دولاین لیریکس (خط بعدی)', shortLabel: 'لیریکس', desc: 'خط فعلی پررنگ و پیش‌نمایش محو خط بعدی زیر آن' },
 ];
 
@@ -82,7 +104,7 @@ export interface SubtitleStyleConfig {
   fontWeight: 500 | 700 | 800;
   textColor: string;
   secondaryColor: string;
-  highlightColor: string; // Active karaoke word color
+  highlightColor: string; // Active word pill/glow/karaoke color
   outlineColor: string;
   outlineWidth: number; // 0 to 10
   shadowBlur: number; // 0 to 20
@@ -97,6 +119,9 @@ export interface SubtitleStyleConfig {
   watermarkText: string;
   watermarkOpacity: number; // 0.15 to 1
   watermarkPosition: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
+  /** Optional Captiono-style pinned header label at the top of the video */
+  topLabelText?: string;
+  topLabelStyle?: TopLabelStyle;
 }
 
 export interface SubtitleProject {
@@ -118,38 +143,318 @@ export interface SubtitleProject {
 }
 
 export const DEFAULT_STYLE_CONFIG: SubtitleStyleConfig = {
-  preset: 'box',
-  displayMode: 'full',
+  preset: 'viral-pill',
+  displayMode: 'karaoke',
   chunkWordCount: 3,
-  animation: 'fade',
+  animation: 'pop',
   fontFamily: 'Vazirmatn',
-  fontSizePct: 4.5,
-  fontWeight: 700,
+  fontSizePct: 5.0,
+  fontWeight: 800,
   textColor: '#ffffff',
   secondaryColor: '#fde047',
-  highlightColor: '#fbbf24',
+  highlightColor: '#7c3aed',
   outlineColor: '#000000',
-  outlineWidth: 4,
-  shadowBlur: 8,
-  boxEnabled: true,
+  outlineWidth: 3,
+  shadowBlur: 12,
+  boxEnabled: false,
   boxColor: '#090d18',
   boxOpacity: 0.78,
   boxRadius: 14,
-  yPositionPct: 8,
+  yPositionPct: 15,
   maxWidthPct: 88,
   bilingualOrder: 'translated-top',
-  karaokeHighlight: false,
+  karaokeHighlight: true,
   watermarkText: '',
   watermarkOpacity: 0.65,
   watermarkPosition: 'top-left',
+  topLabelText: '',
+  topLabelStyle: 'glass',
 };
 
-export const STYLE_PRESETS: Record<StylePresetId, { label: string; desc: string; patch: Partial<SubtitleStyleConfig> }> = {
+export interface StylePresetMeta {
+  label: string;
+  category: Exclude<PresetCategory, 'all'>;
+  badge?: string;
+  desc: string;
+  patch: Partial<SubtitleStyleConfig>;
+}
+
+export const STYLE_PRESETS: Record<StylePresetId, StylePresetMeta> = {
+  'viral-pill': {
+    label: 'وایرال کپسول فعال',
+    category: 'popular',
+    badge: 'محبوب',
+    desc: 'متن سفید تمیز + کپسول رنگی بنفش پشت کلمه‌ای که همین الان گفته می‌شود',
+    patch: {
+      preset: 'viral-pill',
+      displayMode: 'karaoke',
+      animation: 'pop',
+      fontSizePct: 5.1,
+      fontWeight: 800,
+      textColor: '#ffffff',
+      highlightColor: '#7c3aed',
+      outlineColor: '#000000',
+      outlineWidth: 2,
+      shadowBlur: 14,
+      boxEnabled: false,
+      boxRadius: 12,
+      yPositionPct: 15,
+      karaokeHighlight: true,
+    },
+  },
+  'viral-yellow-pop': {
+    label: 'پاپ زرد درخشان',
+    category: 'dynamic',
+    badge: 'جدید',
+    desc: 'کلمات همگام با صدا به زرد نئونی درخشان روشن می‌شوند و بقیه کمرنگ می‌مانند',
+    patch: {
+      preset: 'viral-yellow-pop',
+      displayMode: 'karaoke',
+      animation: 'pop',
+      fontSizePct: 5.4,
+      fontWeight: 800,
+      textColor: '#ffffff',
+      highlightColor: '#facc15',
+      outlineColor: '#000000',
+      outlineWidth: 3,
+      shadowBlur: 18,
+      boxEnabled: false,
+      yPositionPct: 16,
+      karaokeHighlight: true,
+    },
+  },
+  'glass-frost': {
+    label: 'شیشه‌ای مات (Glass)',
+    category: 'glass',
+    badge: 'جدید',
+    desc: 'کپسول شیشه‌ای مات با تار کردن تصویر پشت متن و حاشیه نورانی (سبک اپل/کپشنو)',
+    patch: {
+      preset: 'glass-frost',
+      displayMode: 'chunks',
+      chunkWordCount: 3,
+      animation: 'fade',
+      fontSizePct: 4.8,
+      fontWeight: 700,
+      textColor: '#ffffff',
+      outlineWidth: 0,
+      shadowBlur: 6,
+      boxEnabled: true,
+      boxColor: '#ffffff',
+      boxOpacity: 0.22,
+      boxRadius: 24,
+      yPositionPct: 15,
+      karaokeHighlight: false,
+    },
+  },
+  'glass-indigo': {
+    label: 'شیشه‌ای آبی نورانی',
+    category: 'glass',
+    badge: 'جدید',
+    desc: 'شیشه مات سرمه‌ای با خط دور آبی درخشان و کنتراست عالی',
+    patch: {
+      preset: 'glass-indigo',
+      displayMode: 'chunks',
+      chunkWordCount: 3,
+      animation: 'fade',
+      fontSizePct: 4.8,
+      fontWeight: 700,
+      textColor: '#ffffff',
+      highlightColor: '#60a5fa',
+      outlineWidth: 0,
+      shadowBlur: 8,
+      boxEnabled: true,
+      boxColor: '#1e3a8a',
+      boxOpacity: 0.52,
+      boxRadius: 22,
+      yPositionPct: 15,
+      karaokeHighlight: false,
+    },
+  },
+  'glass-dark': {
+    label: 'شیشه‌ای دودی تیره',
+    category: 'glass',
+    badge: 'جدید',
+    desc: 'شیشه مات مشکی با حاشیه نقره‌ای ظریف — خوانا روی هر پس‌زمینه‌ای',
+    patch: {
+      preset: 'glass-dark',
+      displayMode: 'chunks',
+      chunkWordCount: 3,
+      animation: 'fade',
+      fontSizePct: 4.8,
+      fontWeight: 700,
+      textColor: '#ffffff',
+      outlineWidth: 0,
+      shadowBlur: 6,
+      boxEnabled: true,
+      boxColor: '#0f172a',
+      boxOpacity: 0.65,
+      boxRadius: 22,
+      yPositionPct: 15,
+      karaokeHighlight: false,
+    },
+  },
+  'dynamic-spotlight': {
+    label: 'نورافکن پویا (Dynamic)',
+    category: 'dynamic',
+    badge: 'پویا',
+    desc: 'کلمات بعدی محو هستند و هر کلمه موقع ادا شدن با بزرگ‌نمایی روشن می‌شود',
+    patch: {
+      preset: 'dynamic-spotlight',
+      displayMode: 'karaoke',
+      animation: 'fade',
+      fontSizePct: 5.2,
+      fontWeight: 800,
+      textColor: '#ffffff',
+      highlightColor: '#ffffff',
+      outlineColor: '#000000',
+      outlineWidth: 2,
+      shadowBlur: 14,
+      boxEnabled: false,
+      yPositionPct: 16,
+      karaokeHighlight: true,
+    },
+  },
+  'typewriter-cursor': {
+    label: 'تایپی با خط‌کش رنگی',
+    category: 'dynamic',
+    desc: 'کلمات مثل تایپ زنده با خط‌کش قرمز/صورتی چشمک‌زن ظاهر می‌شوند',
+    patch: {
+      preset: 'typewriter-cursor',
+      displayMode: 'progressive',
+      animation: 'none',
+      fontSizePct: 4.8,
+      fontWeight: 700,
+      textColor: '#ffffff',
+      highlightColor: '#f43f5e',
+      outlineColor: '#000000',
+      outlineWidth: 2,
+      shadowBlur: 10,
+      boxEnabled: false,
+      yPositionPct: 16,
+      karaokeHighlight: false,
+    },
+  },
+  'viral-duo': {
+    label: 'وایرال کادر تیره + طلایی',
+    category: 'popular',
+    desc: 'کادر تیره نرم با برجسته‌سازی طلایی کلمه فعال روی هر خط',
+    patch: {
+      preset: 'viral-duo',
+      displayMode: 'karaoke',
+      animation: 'pop',
+      fontSizePct: 4.7,
+      fontWeight: 800,
+      textColor: '#ffffff',
+      highlightColor: '#fde047',
+      outlineWidth: 0,
+      shadowBlur: 4,
+      boxEnabled: true,
+      boxColor: '#090d18',
+      boxOpacity: 0.78,
+      boxRadius: 14,
+      yPositionPct: 14,
+      karaokeHighlight: true,
+    },
+  },
+  'neon-aura': {
+    label: 'هاله نئون (Neon Aura)',
+    category: 'labels',
+    badge: 'خاص',
+    desc: 'متن درخشان با هاله نور نئونی قوی (قابل تغییر رنگ از رنگ کلمه فعال)',
+    patch: {
+      preset: 'neon-aura',
+      displayMode: 'chunks',
+      chunkWordCount: 3,
+      animation: 'pop',
+      fontSizePct: 5.3,
+      fontWeight: 800,
+      textColor: '#ffffff',
+      highlightColor: '#4ade80',
+      outlineColor: '#166534',
+      outlineWidth: 2,
+      shadowBlur: 20,
+      boxEnabled: false,
+      yPositionPct: 16,
+      karaokeHighlight: false,
+    },
+  },
+  'gradient-pill': {
+    label: 'کپسول گرادیان رنگی',
+    category: 'labels',
+    desc: 'کادر گرادیان شاد صورتی-بنفش-آبی با متن سفید پررنگ',
+    patch: {
+      preset: 'gradient-pill',
+      displayMode: 'chunks',
+      chunkWordCount: 3,
+      animation: 'pop',
+      fontSizePct: 4.8,
+      fontWeight: 800,
+      textColor: '#ffffff',
+      highlightColor: '#ec4899',
+      outlineWidth: 0,
+      shadowBlur: 6,
+      boxEnabled: true,
+      boxColor: '#6366f1',
+      boxOpacity: 0.95,
+      boxRadius: 18,
+      yPositionPct: 15,
+      karaokeHighlight: false,
+    },
+  },
+  'gold-label': {
+    label: 'برچسب طلایی لوکس',
+    category: 'labels',
+    desc: 'کادر مشکی مات با حاشیه فلزی طلایی و متن درخشان لوکس',
+    patch: {
+      preset: 'gold-label',
+      displayMode: 'chunks',
+      chunkWordCount: 3,
+      animation: 'fade',
+      fontSizePct: 4.7,
+      fontWeight: 800,
+      textColor: '#fef3c7',
+      highlightColor: '#f59e0b',
+      outlineWidth: 0,
+      shadowBlur: 8,
+      boxEnabled: true,
+      boxColor: '#0c0a09',
+      boxOpacity: 0.88,
+      boxRadius: 14,
+      yPositionPct: 15,
+      karaokeHighlight: false,
+    },
+  },
+  'notebook-paper': {
+    label: 'برگه دفترچه سیمی',
+    category: 'labels',
+    badge: 'خلاقانه',
+    desc: 'کارت سفید دفترچه‌ای با فنر سیمی بالا — فوق‌العاده برای ریلز آموزشی و داستان‌گویی',
+    patch: {
+      preset: 'notebook-paper',
+      displayMode: 'chunks',
+      chunkWordCount: 4,
+      animation: 'pop',
+      fontSizePct: 4.5,
+      fontWeight: 700,
+      textColor: '#0f172a',
+      outlineWidth: 0,
+      shadowBlur: 0,
+      boxEnabled: true,
+      boxColor: '#ffffff',
+      boxOpacity: 0.98,
+      boxRadius: 12,
+      yPositionPct: 14,
+      karaokeHighlight: false,
+    },
+  },
   box: {
     label: 'کادردار (نتفلیکس)',
-    desc: 'پس‌زمینه تیره نیمه‌شفاف و خوانایی عالی روی همه ویدیوها',
+    category: 'popular',
+    desc: 'پس‌زمینه تیره نیمه‌شفاف و خوانایی کلاسیک روی همه ویدیوها',
     patch: {
       preset: 'box',
+      displayMode: 'full',
+      animation: 'fade',
       fontSizePct: 4.4,
       fontWeight: 700,
       textColor: '#ffffff',
@@ -166,9 +471,12 @@ export const STYLE_PRESETS: Record<StylePresetId, { label: string; desc: string;
   },
   cinema: {
     label: 'سینمایی کلاسیک',
-    desc: 'متن زرد یا سفید با حاشیه مشکی پررنگ بدون کادر',
+    category: 'popular',
+    desc: 'متن زرد فیلمی با حاشیه مشکی پررنگ بدون کادر',
     patch: {
       preset: 'cinema',
+      displayMode: 'full',
+      animation: 'none',
       fontSizePct: 4.8,
       fontWeight: 700,
       textColor: '#fde047',
@@ -182,53 +490,58 @@ export const STYLE_PRESETS: Record<StylePresetId, { label: string; desc: string;
     },
   },
   reels: {
-    label: 'ریلز / شورتس (پاپ)',
-    desc: 'بزرگ، کپسولی و پرانرژی برای اینستاگرام و یوتیوب شورتس',
+    label: 'ریلز کپسولی آبی',
+    category: 'popular',
+    desc: 'کپسول آبی پرانرژی پشت هر خط برای ریلز و شورتس',
     patch: {
       preset: 'reels',
       displayMode: 'chunks',
       chunkWordCount: 3,
       animation: 'pop',
-      fontSizePct: 5.8,
+      fontSizePct: 5.4,
       fontWeight: 800,
       textColor: '#ffffff',
       secondaryColor: '#fde047',
       highlightColor: '#fde047',
       outlineColor: '#0f172a',
-      outlineWidth: 5,
-      shadowBlur: 10,
+      outlineWidth: 3,
+      shadowBlur: 8,
       boxEnabled: true,
-      boxColor: '#4f46e5',
+      boxColor: '#2563eb',
       boxOpacity: 0.92,
-      boxRadius: 18,
-      yPositionPct: 18,
+      boxRadius: 16,
+      yPositionPct: 16,
       karaokeHighlight: false,
     },
   },
   karaoke: {
-    label: 'کارائوکه (کلمه‌به‌کلمه)',
-    desc: 'هایلایت زندهٔ کلمه‌ای که هم‌اکنون در حال بیان است',
+    label: 'کارائوکه کلاسیک',
+    category: 'dynamic',
+    desc: 'هایلایت رنگی کلمه فعال با دورخط مشکی پررنگ',
     patch: {
       preset: 'karaoke',
       displayMode: 'karaoke',
       animation: 'none',
-      fontSizePct: 6.0,
+      fontSizePct: 5.6,
       fontWeight: 800,
       textColor: '#ffffff',
       highlightColor: '#fbbf24',
       outlineColor: '#000000',
-      outlineWidth: 7,
+      outlineWidth: 6,
       shadowBlur: 14,
       boxEnabled: false,
-      yPositionPct: 20,
+      yPositionPct: 18,
       karaokeHighlight: true,
     },
   },
   bilingual: {
     label: 'دوزبانه آموزشی',
+    category: 'popular',
     desc: 'خط اول فارسی سفید خوانا + خط دوم زبان اصلی زرد طلایی',
     patch: {
       preset: 'bilingual',
+      displayMode: 'full',
+      animation: 'fade',
       fontSizePct: 4.2,
       fontWeight: 700,
       textColor: '#ffffff',
@@ -246,10 +559,13 @@ export const STYLE_PRESETS: Record<StylePresetId, { label: string; desc: string;
     },
   },
   minimal: {
-    label: 'مینیمال مدرن',
+    label: 'مینیمال مستندی',
+    category: 'popular',
     desc: 'سفید خالص با سایه ملایم و ظاهر تمیز مستندی',
     patch: {
       preset: 'minimal',
+      displayMode: 'full',
+      animation: 'fade',
       fontSizePct: 4.1,
       fontWeight: 500,
       textColor: '#f8fafc',

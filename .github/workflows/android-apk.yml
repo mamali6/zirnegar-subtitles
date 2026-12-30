@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: zirnegar-apk-build
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest

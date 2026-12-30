@@ -251,11 +251,28 @@ export default function App() {
     [openProjectInStudio]
   );
 
+  const readSubtitleTextSmart = async (file: File): Promise<string> => {
+    const buf = await file.arrayBuffer();
+    const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+    // Auto-detect legacy Persian Windows-1256 SRT files (no replacement chars & garbled bytes)
+    const hasReplacement = utf8.includes('\uFFFD');
+    const hasPersian = /[\u0600-\u06FF]/.test(utf8);
+    if (hasReplacement || (!hasPersian && /[\xC0-\xFF]{3,}/.test(new TextDecoder('latin1').decode(buf)))) {
+      try {
+        const win1256 = new TextDecoder('windows-1256').decode(buf);
+        if (/[\u0600-\u06FF]/.test(win1256)) return win1256;
+      } catch {
+        // fallback to utf8
+      }
+    }
+    return utf8;
+  };
+
   const handleImportSubtitleFile = useCallback(
     async (subFile: File, optionalMedia?: File) => {
       setErrorMsg('');
       try {
-        const text = await subFile.text();
+        const text = await readSubtitleTextSmart(subFile);
         const cues = parseSubtitleText(text);
         if (!cues.length) {
           setErrorMsg('هیچ خط زیرنویس معتبری داخل فایل پیدا نشد.');

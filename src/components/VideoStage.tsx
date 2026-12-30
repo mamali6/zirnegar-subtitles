@@ -73,6 +73,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [loopCue, setLoopCue] = useState(false);
+  const [showSafeZone, setShowSafeZone] = useState(false);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
 
   // Dragging cue on timeline (move body or resize left/right handle)
@@ -282,6 +283,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
         <canvas ref={overlayCanvasRef} className="stage-subtitle-canvas" />
 
+        {showSafeZone && (
+          <div className="reels-safezone-overlay" aria-hidden="true">
+            <div className="safezone-top">ناحیه تیتر بالا</div>
+            <div className="safezone-right-icons">
+              <span>♡</span>
+              <span>💬</span>
+              <span>➤</span>
+            </div>
+            <div className="safezone-bottom">ناحیه کپشن و دکمه‌های اینستاگرام / تیک‌تاک (زیرنویس بالاتر باشد)</div>
+          </div>
+        )}
+
         {aspectPreview !== 'original' && <span className="aspect-badge">قاب {aspectPreview}</span>}
       </div>
 
@@ -335,6 +348,14 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         <div className="transport-group">
           <button type="button" className="pill-btn" onClick={cycleSpeed} title="سرعت پخش">
             {speed}×
+          </button>
+          <button
+            type="button"
+            className={`pill-btn ${showSafeZone ? 'active' : ''}`}
+            onClick={() => setShowSafeZone((v) => !v)}
+            title="نمایش ناحیه امن اینستاگرام و تیک‌تاک"
+          >
+            ناحیه امن ریلز
           </button>
           <button
             type="button"
