@@ -86,12 +86,14 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const [dragMoveMode, setDragMoveMode] = useState(false);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [videoDims, setVideoDims] = useState<{ w: number; h: number } | null>(null);
+  const [videoBoxCss, setVideoBoxCss] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const [stageTick, setStageTick] = useState(0);
   const subDragRef = useRef<{
     startX: number;
     startY: number;
     origXOffset: number;
     origYPct: number;
+    moved: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -201,6 +203,22 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             drawX = Math.round((w - drawW) / 2);
             drawY = Math.round((h - drawH) / 2);
           }
+
+          const cssBox = {
+            left: Math.round(drawX / dpr),
+            top: Math.round(drawY / dpr),
+            width: Math.round(drawW / dpr),
+            height: Math.round(drawH / dpr),
+          };
+          setVideoBoxCss((prev) =>
+            prev &&
+            prev.left === cssBox.left &&
+            prev.top === cssBox.top &&
+            prev.width === cssBox.width &&
+            prev.height === cssBox.height
+              ? prev
+              : cssBox
+          );
 
           ctx.save();
           ctx.beginPath();
@@ -354,35 +372,61 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
         <canvas
           ref={overlayCanvasRef}
-          className={`stage-subtitle-canvas ${dragMoveMode ? 'drag-move-active' : ''}`}
+          className={`stage-subtitle-canvas ${dragMoveMode ? 'drag-move-active' : 'drag-mouse-ready'}`}
           onPointerDown={(e) => {
-            if (!dragMoveMode || !onDragSubtitlePosition) return;
-            e.preventDefault();
+            if (!onDragSubtitlePosition) return;
+            // On touch devices, only hijack drag when Move Text mode is enabled so page scrolling stays natural
+            if (e.pointerType !== 'mouse' && !dragMoveMode) return;
+            if (dragMoveMode) e.preventDefault();
             e.currentTarget.setPointerCapture(e.pointerId);
             subDragRef.current = {
               startX: e.clientX,
               startY: e.clientY,
               origXOffset: style.xOffsetPct || 0,
               origYPct: style.yPositionPct,
+              moved: false,
             };
           }}
           onPointerMove={(e) => {
-            if (!dragMoveMode || !subDragRef.current || !onDragSubtitlePosition) return;
+            if (!subDragRef.current || !onDragSubtitlePosition) return;
+            const dxRaw = e.clientX - subDragRef.current.startX;
+            const dyRaw = subDragRef.current.startY - e.clientY;
+            if (!subDragRef.current.moved && Math.hypot(dxRaw, dyRaw) < 5) return;
+            subDragRef.current.moved = true;
             const rect = e.currentTarget.getBoundingClientRect();
-            const dxPct = ((e.clientX - subDragRef.current.startX) / Math.max(1, rect.width)) * 100;
-            const dyPct = ((subDragRef.current.startY - e.clientY) / Math.max(1, rect.height)) * 100;
+            const boxW = Math.max(60, videoBoxCss?.width || rect.width);
+            const boxH = Math.max(60, videoBoxCss?.height || rect.height);
+            const dxPct = (dxRaw / boxW) * 100;
+            const dyPct = (dyRaw / boxH) * 100;
             let nextX = Math.max(-35, Math.min(35, Math.round(subDragRef.current.origXOffset + dxPct)));
             if (Math.abs(nextX) <= 3) nextX = 0; // magnetic snap to center!
             const nextY = Math.max(3, Math.min(82, Math.round(subDragRef.current.origYPct + dyPct)));
             onDragSubtitlePosition(nextY, nextX);
           }}
           onPointerUp={() => {
+            const wasMoved = subDragRef.current?.moved;
             subDragRef.current = null;
+            if (!wasMoved && !dragMoveMode) {
+              togglePlay();
+            }
           }}
           onPointerCancel={() => {
             subDragRef.current = null;
           }}
         />
+
+        {dragMoveMode && videoBoxCss && (
+          <div
+            className="video-drag-frame"
+            style={{
+              left: videoBoxCss.left,
+              top: videoBoxCss.top,
+              width: videoBoxCss.width,
+              height: videoBoxCss.height,
+            }}
+            aria-hidden="true"
+          />
+        )}
 
         {dragMoveMode && (
           <div className="drag-move-hint">
@@ -401,15 +445,33 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         )}
 
         {showSafeZone && (
-          <div className="reels-safezone-overlay" aria-hidden="true">
-            <div className="safezone-top">{tr('ناحیه تیتر بالا', 'Top Header Area')}</div>
+          <div
+            className="reels-safezone-overlay"
+            dir="ltr"
+            style={
+              videoBoxCss
+                ? {
+                    left: videoBoxCss.left,
+                    top: videoBoxCss.top,
+                    width: videoBoxCss.width,
+                    height: videoBoxCss.height,
+                    right: 'auto',
+                    bottom: 'auto',
+                  }
+                : undefined
+            }
+            aria-hidden="true"
+          >
+            <div className="safezone-top">{tr('نوار بالا (Reels / Shorts)', 'Top Bar')}</div>
+            <div className="safezone-inner-ok">{tr('ناحیه امن ✓', 'Safe Zone ✓')}</div>
             <div className="safezone-right-icons">
               <span>♡</span>
               <span>💬</span>
               <span>➤</span>
+              <span>⋯</span>
             </div>
             <div className="safezone-bottom">
-              {tr('ناحیه کپشن و دکمه‌های اینستاگرام / تیک‌تاک (زیرنویس بالاتر باشد)', 'Reels / TikTok caption & buttons zone (keep subtitles above)')}
+              {tr('ناحیه کپشن و دکمه‌های پایین (زیرنویس بالاتر باشد)', 'Caption & Audio Bar (Keep above)')}
             </div>
           </div>
         )}
