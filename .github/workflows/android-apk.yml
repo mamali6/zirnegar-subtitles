@@ -1,4 +1,4 @@
-name: Build Zirnegar Offline Android APK
+name: Build Zirnegar Offline Android APKs (Compact FA + Full)
 
 on:
   push:
@@ -37,24 +37,6 @@ jobs:
       - name: Build web bundle
         run: npm run build
 
-      - name: Bundle TinyASR (EN + FA) & TinyTranslate (EN<->FA) Models inside APK (100% Offline)
-        run: |
-          mkdir -p dist/models dist/translate-models
-          ASR_BASE="https://dkaraush.github.io/tinyasr/models"
-          for f in silero_vad.onnx.gz tinypar.tpar.gz tinylid.bin.gz fa.tzf.gz en-ru-uk.tzf.gz; do
-            echo "Downloading ASR $f..."
-            curl -fSL --retry 4 --retry-delay 3 "$ASR_BASE/$f" -o "dist/models/$f"
-          done
-          TT_BASE="https://dkaraush.github.io/tinytranslate/models"
-          for f in core.ttpack.gz fa.ttpack.gz fa_in.ttpack.gz fa_out.ttpack.gz en.ttpack.gz en_in.ttpack.gz en_out.ttpack.gz; do
-            echo "Downloading TinyTranslate $f..."
-            curl -fSL --retry 4 --retry-delay 3 "$TT_BASE/$f" -o "dist/translate-models/$f"
-          done
-          ls -lh dist/models/ dist/translate-models/
-
-      - name: Sync Capacitor Android assets
-        run: npx cap sync android
-
       - name: Prepare Release Keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -68,43 +50,86 @@ jobs:
               -dname "CN=Zirnegar, OU=Studio, O=Zirnegar, L=Tehran, C=IR"
           fi
 
-      - name: Build Signed Standalone Offline Release APK
-        working-directory: android
+      # ── 1) Compact Persian-Offline APK (~48 MB): Persian ASR bundled; EN & Translate download on-demand via Cloudflare CDN ──
+      - name: Bundle Persian-Only TinyASR Models for Compact APK
+        run: |
+          mkdir -p dist/models
+          ASR_BASE="https://dkaraush.github.io/tinyasr/models"
+          for f in silero_vad.onnx.gz tinypar.tpar.gz tinylid.bin.gz fa.tzf.gz; do
+            echo "Downloading Persian ASR $f..."
+            curl -fSL --retry 4 --retry-delay 3 "$ASR_BASE/$f" -o "dist/models/$f"
+          done
+          ls -lh dist/models/
+
+      - name: Sync & Build Compact Persian-Offline APK (~48 MB)
         env:
           RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
           RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASS || 'zirnegar2026' }}
           RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'zirnegar' }}
           RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASS || 'zirnegar2026' }}
         run: |
+          npx cap sync android
+          cd android
           chmod +x gradlew
           ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../zirnegar-android-fa-compact.apk
+          ls -lh ../zirnegar-android-fa-compact.apk
 
-      - name: Rename APK
+      # ── 2) Full Offline APK (~138 MB): Persian + English ASR + EN<->FA TinyTranslate all bundled ──
+      - name: Bundle English ASR & TinyTranslate (EN<->FA) Models for Full Offline APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk zirnegar-android-offline.apk
-          ls -lh zirnegar-android-offline.apk
+          mkdir -p dist/models dist/translate-models
+          ASR_BASE="https://dkaraush.github.io/tinyasr/models"
+          curl -fSL --retry 4 --retry-delay 3 "$ASR_BASE/en-ru-uk.tzf.gz" -o "dist/models/en-ru-uk.tzf.gz"
+          TT_BASE="https://dkaraush.github.io/tinytranslate/models"
+          for f in core.ttpack.gz fa.ttpack.gz fa_in.ttpack.gz fa_out.ttpack.gz en.ttpack.gz en_in.ttpack.gz en_out.ttpack.gz; do
+            echo "Downloading TinyTranslate $f..."
+            curl -fSL --retry 4 --retry-delay 3 "$TT_BASE/$f" -o "dist/translate-models/$f"
+          done
+          ls -lh dist/models/ dist/translate-models/
 
-      - name: Upload APK artifact
+      - name: Sync & Build Full Standalone Offline APK (~138 MB)
+        env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASS || 'zirnegar2026' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'zirnegar' }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASS || 'zirnegar2026' }}
+        run: |
+          npx cap sync android
+          cd android
+          ./gradlew assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk ../zirnegar-android-offline.apk
+          ls -lh ../zirnegar-android-offline.apk
+
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: zirnegar-android-offline-apk
-          path: zirnegar-android-offline.apk
+          name: zirnegar-android-apks
+          path: |
+            zirnegar-android-fa-compact.apk
+            zirnegar-android-offline.apk
           retention-days: 90
 
-      - name: Publish Offline Release APK to GitHub Release (android-latest)
+      - name: Publish Compact + Full Offline APKs to GitHub Release (android-latest)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Zirnegar Subtitle Studio v2.0 APK (100% Offline Release)
+          name: Zirnegar Subtitle Studio v2.1 APK (Compact Persian + Full Offline)
           body: |
-            نسخه **Release امضاشده و ۱۰۰٪ آفلاین اندروید** اپلیکیشن **زیرنگار (Zirnegar v2.0)** همراه با آیکون اختصاصی:
+            نسخه **Release امضاشده اندروید** اپلیکیشن **زیرنگار (Zirnegar v2.1)** با رابط کاربری **دوزبانه فارسی و انگلیسی (`FA / EN`)**:
 
-            - **مدل‌های آفلاین داخلی**: صوتی انگلیسی + فارسی TinyASR + مترجم دوطرفه انگلیسی↔فارسی TinyTranslate
-            - **۶ حالت نمایش زیرنویس**: کامل، تکه‌تکه (۲ تا ۴ کلمه‌ای)، تک‌کلمه، تایپی، کارائوکه و لیریکس + انیمیشن ورود
-            - **رندر سریع MP4 واقعی (WebCodecs)** + برش بازه ویدیو (Trim) + قاب ۹:۱۶ ریلز
-            - **۵ فونت فارسی آفلاین** (وزیرمتن، لاله‌زار، ساحل، بالو، نسخ) + آپلود فونت دلخواه
-            - **موج صوتی روی تایم‌لاین** + کشیدن لبه‌های زیرنویس + گوینده‌ها + واژه‌نامه ترجمه (Glossary) + پردازش دسته‌ای ZIP + اصلاح BiDi برای VLC/تلویزیون
-          files: zirnegar-android-offline.apk
+            ### کدام فایل را دانلود کنم؟
+            1. **`zirnegar-android-fa-compact.apk` (~48 MB — پیشنهادی کم‌حجم):** مدل صوتی فارسی از لحظه نصب ۱۰۰٪ آفلاین داخل برنامه است؛ مدل انگلیسی و مترجم در صورت نیاز با یک کلیک از CDN پرسرعت کلادفلر دانلود و برای همیشه آفلاین ذخیره می‌شوند.
+            2. **`zirnegar-android-offline.apk` (~138 MB — کامل بدون نیاز به اینترنت):** شامل تمام مدل‌های فارسی + انگلیسی + مترجم دوطرفه از همان ابتدا داخل APK.
+
+            ### ویژگی‌های نسخه ۲.۱:
+            - **رابط کاربری دوزبانه فارسی / انگلیسی** با تغییر جهت خودکار (`RTL` ↔ `LTR`)
+            - **۱۸ استایل آماده سبک کپشنو** + **Magic Split** (استایل جداگانه قلاب شروع ویدیو) + **۷ فونت فارسی آفلاین**
+            - **حذف نویز محیط + تقویت صدا (Voice Denoise DSP)** + **۶ افکت صوتی زیرنویس (Caption SFX)**
+            - **انتخاب گروهی خطوط (Group Edit)** + **حذف علائم نگارشی** + **حالت Fit/Fill** + **آماده‌ساز کپشن و هشتگ پست**
+          files: |
+            zirnegar-android-fa-compact.apk
+            zirnegar-android-offline.apk
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -6,6 +6,7 @@ import {
   FileText,
   Film,
   FolderOpen,
+  Globe,
   HardDrive,
   Languages,
   Layers,
@@ -17,6 +18,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import { useI18n } from './i18n';
 import {
   type AspectRatioMode,
   type CanvasFitMode,
@@ -68,6 +70,7 @@ function base64ToFile(b64: string, name: string, mime: string): File {
 }
 
 export default function App() {
+  const { isEn, toggleLang, tr } = useI18n();
   const [projects, setProjects] = useState<SubtitleProject[]>([]);
   const [activeProject, setActiveProject] = useState<SubtitleProject | null>(null);
   const [mediaBlob, setMediaBlob] = useState<Blob | null>(null);
@@ -496,11 +499,11 @@ export default function App() {
       <header className="mobile-header">
         <div className="mobile-header-side">
           {activeProject ? (
-            <button type="button" className="icon-btn" onClick={goHome} aria-label="بازگشت">
-              <ArrowRight size={20} />
+            <button type="button" className="icon-btn" onClick={goHome} aria-label={tr('بازگشت', 'Back')}>
+              <ArrowRight size={20} className="ltr-flip-icon" />
             </button>
           ) : (
-            <button type="button" className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="منو">
+            <button type="button" className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label={tr('منو', 'Menu')}>
               <Menu size={20} />
             </button>
           )}
@@ -508,16 +511,24 @@ export default function App() {
             <span className="mobile-brand-dot">
               <Captions size={15} />
             </span>
-            <strong>{activeProject ? activeProject.title : 'زیرنگار'}</strong>
+            <strong>{activeProject ? activeProject.title : tr('زیرنگار', 'Zirnegar')}</strong>
           </div>
         </div>
 
         <div className="mobile-header-side">
           <button
             type="button"
+            className="lang-toggle-pill"
+            onClick={toggleLang}
+            title={tr('تغییر زبان به انگلیسی', 'Switch language to Persian')}
+          >
+            {isEn ? 'فا' : 'EN'}
+          </button>
+          <button
+            type="button"
             className="icon-btn"
             onClick={() => setShowModels(true)}
-            title="مدل‌های آفلاین"
+            title={tr('مدل‌های آفلاین', 'Offline Models')}
           >
             <HardDrive size={18} />
           </button>
@@ -525,7 +536,7 @@ export default function App() {
             type="button"
             className="icon-btn"
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            title={theme === 'dark' ? 'حالت روز' : 'حالت شب'}
+            title={theme === 'dark' ? tr('حالت روز', 'Light Mode') : tr('حالت شب', 'Dark Mode')}
           >
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
@@ -542,14 +553,14 @@ export default function App() {
             <Captions size={22} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 className="brand-title">زیرنگار</h1>
-            <p className="brand-sub">استودیو زیرنویس آفلاین</p>
+            <h1 className="brand-title">{tr('زیرنگار', 'Zirnegar')}</h1>
+            <p className="brand-sub">{tr('استودیو زیرنویس آفلاین', 'Offline AI Subtitle Studio')}</p>
           </div>
           <button
             type="button"
             className="icon-btn-xs mobile-only-btn"
             onClick={() => setSidebarOpen(false)}
-            aria-label="بستن منو"
+            aria-label={tr('بستن منو', 'Close Menu')}
           >
             <X size={16} />
           </button>
@@ -557,7 +568,7 @@ export default function App() {
 
         <div className="engine-badge">
           <span className="status-dot ready" />
-          <span>موتور زیرنویس و ترجمه آفلاین آماده</span>
+          <span>{tr('موتور زیرنویس و ترجمه آفلاین آماده', 'Offline AI Subtitles & Translate Ready')}</span>
         </div>
 
         <button
@@ -570,12 +581,12 @@ export default function App() {
           }}
         >
           <Plus size={16} />
-          پروژه زیرنویس جدید
+          {tr('پروژه زیرنویس جدید', 'New Subtitle Project')}
         </button>
 
         <nav className="nav-section">
           <div className="nav-section-header">
-            <span>آرشیو پروژه‌ها</span>
+            <span>{tr('آرشیو پروژه‌ها', 'Projects Archive')}</span>
           </div>
           <button
             type="button"
@@ -587,7 +598,7 @@ export default function App() {
           >
             <span className="nav-item-main">
               <FolderOpen size={16} />
-              <span className="nav-item-name">همه پروژه‌ها</span>
+              <span className="nav-item-name">{tr('همه پروژه‌ها', 'All Projects')}</span>
             </span>
             <span className="nav-count">{counts.all}</span>
           </button>
@@ -601,7 +612,7 @@ export default function App() {
           >
             <span className="nav-item-main">
               <Film size={16} />
-              <span className="nav-item-name">پروژه‌های ویدیویی</span>
+              <span className="nav-item-name">{tr('پروژه‌های ویدیویی', 'Video Projects')}</span>
             </span>
             <span className="nav-count">{counts.video}</span>
           </button>
@@ -615,7 +626,7 @@ export default function App() {
           >
             <span className="nav-item-main">
               <Languages size={16} />
-              <span className="nav-item-name">ترجمه‌شده</span>
+              <span className="nav-item-name">{tr('ترجمه‌شده', 'Translated')}</span>
             </span>
             <span className="nav-count">{counts.translated}</span>
           </button>
@@ -629,7 +640,7 @@ export default function App() {
           >
             <span className="nav-item-main">
               <FileText size={16} />
-              <span className="nav-item-name">دوزبانه</span>
+              <span className="nav-item-name">{tr('دوزبانه', 'Bilingual')}</span>
             </span>
             <span className="nav-count">{counts.bilingual}</span>
           </button>
@@ -638,7 +649,7 @@ export default function App() {
         {projects.length > 0 && (
           <nav className="nav-section">
             <div className="nav-section-header">
-              <span>پروژه‌های اخیر</span>
+              <span>{tr('پروژه‌های اخیر', 'Recent Projects')}</span>
             </div>
             {projects.slice(0, 6).map((p) => (
               <button
@@ -668,7 +679,7 @@ export default function App() {
           >
             <span className="nav-item-main">
               <Layers size={16} />
-              <span className="nav-item-name">پردازش دسته‌ای (Batch + ZIP)</span>
+              <span className="nav-item-name">{tr('پردازش دسته‌ای (Batch + ZIP)', 'Batch Queue (ZIP Export)')}</span>
             </span>
           </button>
           <button
@@ -681,8 +692,19 @@ export default function App() {
           >
             <span className="nav-item-main">
               <HardDrive size={16} />
-              <span className="nav-item-name">مدل‌ها و فضای حافظه</span>
+              <span className="nav-item-name">{tr('مدل‌ها و فضای حافظه', 'Offline Models & Storage')}</span>
             </span>
+          </button>
+          <button
+            type="button"
+            className="nav-item"
+            onClick={toggleLang}
+          >
+            <span className="nav-item-main">
+              <Globe size={16} />
+              <span className="nav-item-name">{isEn ? 'زبان فارسی (Persian)' : 'English Language'}</span>
+            </span>
+            <span className="nav-count">{isEn ? 'FA' : 'EN'}</span>
           </button>
           <button
             type="button"
@@ -691,7 +713,9 @@ export default function App() {
           >
             <span className="nav-item-main">
               {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-              <span className="nav-item-name">{theme === 'dark' ? 'حالت روز (روشن)' : 'حالت شب (تیره)'}</span>
+              <span className="nav-item-name">
+                {theme === 'dark' ? tr('حالت روز (روشن)', 'Light Mode') : tr('حالت شب (تیره)', 'Dark Mode')}
+              </span>
             </span>
           </button>
         </div>
@@ -703,7 +727,9 @@ export default function App() {
           <div className="progress-banner">
             <div className="progress-row">
               <span>
-                {downloadProgress.phase === 'downloading' ? 'در حال دانلود آفلاین:' : 'در حال بارگذاری در حافظه:'}{' '}
+                {downloadProgress.phase === 'downloading'
+                  ? tr('در حال دانلود آفلاین:', 'Downloading offline model:')
+                  : tr('در حال بارگذاری در حافظه:', 'Loading into memory:')}{' '}
                 <strong>{downloadProgress.modelName}</strong>
               </span>
               <span>
@@ -744,16 +770,18 @@ export default function App() {
             {/* Project Top Header Card */}
             <div className="studio-project-bar">
               <button type="button" className="btn btn-secondary btn-sm" onClick={goHome}>
-                <ArrowRight size={15} />
-                پروژه‌ها
+                <ArrowRight size={15} className="ltr-flip-icon" />
+                {tr('پروژه‌ها', 'Projects')}
               </button>
               <input
                 className="studio-project-title"
                 value={activeProject.title}
                 onChange={(e) => persistProject({ ...activeProject, title: e.target.value })}
-                aria-label="نام پروژه"
+                aria-label={tr('نام پروژه', 'Project Title')}
               />
-              <span className="cue-count-pill">{activeProject.cues.length} خط زیرنویس</span>
+              <span className="cue-count-pill">
+                {activeProject.cues.length} {tr('خط زیرنویس', 'cues')}
+              </span>
             </div>
 
             <div className="studio-workspace">
@@ -806,7 +834,7 @@ export default function App() {
                     onClick={() => setStudioTab('cues')}
                   >
                     <ListVideo size={15} />
-                    خطوط
+                    {tr('خطوط', 'Cues')}
                   </button>
                   <button
                     type="button"
@@ -814,7 +842,7 @@ export default function App() {
                     onClick={() => setStudioTab('translate')}
                   >
                     <Languages size={15} />
-                    ترجمه
+                    {tr('ترجمه', 'Translate')}
                   </button>
                   <button
                     type="button"
@@ -822,7 +850,7 @@ export default function App() {
                     onClick={() => setStudioTab('style')}
                   >
                     <Palette size={15} />
-                    استایل
+                    {tr('استایل', 'Style')}
                   </button>
                   <button
                     type="button"
@@ -830,7 +858,7 @@ export default function App() {
                     onClick={() => setStudioTab('export')}
                   >
                     <Download size={15} />
-                    خروجی
+                    {tr('خروجی', 'Export')}
                   </button>
                 </div>
 
@@ -945,7 +973,7 @@ export default function App() {
               }}
             >
               <Captions size={19} />
-              <span>زیرنویس جدید</span>
+              <span>{tr('زیرنویس جدید', 'New Sub')}</span>
             </button>
             <button
               type="button"
@@ -956,7 +984,7 @@ export default function App() {
               }}
             >
               <FileText size={19} />
-              <span>ورود SRT</span>
+              <span>{tr('ورود SRT', 'Import SRT')}</span>
             </button>
             <button
               type="button"
@@ -967,7 +995,7 @@ export default function App() {
               }}
             >
               <FolderOpen size={19} />
-              <span>پروژه‌ها</span>
+              <span>{tr('پروژه‌ها', 'Projects')}</span>
               {projects.length > 0 && <span className="bottom-nav-badge">{projects.length}</span>}
             </button>
             <button
@@ -976,7 +1004,7 @@ export default function App() {
               onClick={() => setShowModels(true)}
             >
               <HardDrive size={19} />
-              <span>مدل‌ها</span>
+              <span>{tr('مدل‌ها', 'Models')}</span>
             </button>
           </>
         ) : (
@@ -987,7 +1015,7 @@ export default function App() {
               onClick={() => setStudioTab('cues')}
             >
               <ListVideo size={19} />
-              <span>خطوط</span>
+              <span>{tr('خطوط', 'Cues')}</span>
             </button>
             <button
               type="button"
@@ -995,7 +1023,7 @@ export default function App() {
               onClick={() => setStudioTab('translate')}
             >
               <Languages size={19} />
-              <span>ترجمه</span>
+              <span>{tr('ترجمه', 'Translate')}</span>
             </button>
             <button
               type="button"
@@ -1003,7 +1031,7 @@ export default function App() {
               onClick={() => setStudioTab('style')}
             >
               <Palette size={19} />
-              <span>استایل</span>
+              <span>{tr('استایل', 'Style')}</span>
             </button>
             <button
               type="button"
@@ -1011,7 +1039,7 @@ export default function App() {
               onClick={() => setStudioTab('export')}
             >
               <Download size={19} />
-              <span>خروجی</span>
+              <span>{tr('خروجی', 'Export')}</span>
             </button>
           </>
         )}

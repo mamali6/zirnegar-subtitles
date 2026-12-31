@@ -38,6 +38,7 @@ import {
   stripSubtitlePunctuation,
 } from '../subtitles/formats';
 import { virastarPersian } from '../utils/persianVirastar';
+import { useI18n } from '../i18n';
 
 interface CueEditorPanelProps {
   cues: SubtitleCue[];
@@ -72,6 +73,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
   onSeek,
   onTranslateSingleCue,
 }) => {
+  const { tr } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const [showReplace, setShowReplace] = useState(false);
   const [findText, setFindText] = useState('');
@@ -232,35 +234,35 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
             <Search size={14} />
             <input
               type="text"
-              placeholder="جستجو در زیرنویس..."
+              placeholder={tr('جستجو در زیرنویس...', 'Search subtitles...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
 
-          <button type="button" className="icon-btn" onClick={onUndo} disabled={!canUndo} title="بازگشت (Undo)">
+          <button type="button" className="icon-btn" onClick={onUndo} disabled={!canUndo} title={tr('بازگشت (Undo)', 'Undo')}>
             <Undo2 size={15} />
           </button>
-          <button type="button" className="icon-btn" onClick={onRedo} disabled={!canRedo} title="تکرار (Redo)">
+          <button type="button" className="icon-btn" onClick={onRedo} disabled={!canRedo} title={tr('تکرار (Redo)', 'Redo')}>
             <Redo2 size={15} />
           </button>
           <button
             type="button"
             className={`pill-btn ${showReplace ? 'active' : ''}`}
             onClick={() => setShowReplace((v) => !v)}
-            title="جستجو و جایگزینی سراسری"
+            title={tr('جستجو و جایگزینی سراسری', 'Find & Replace All')}
           >
             <Replace size={13} />
-            جایگزینی
+            {tr('جایگزینی', 'Replace')}
           </button>
           <button
             type="button"
             className={`pill-btn ${showTimingTools ? 'active' : ''}`}
             onClick={() => setShowTimingTools((v) => !v)}
-            title="همگام‌سازی و شیفت زمان"
+            title={tr('همگام‌سازی و شیفت زمان', 'Sync & Time Shift')}
           >
             <Clock size={13} />
-            زمان‌بندی
+            {tr('زمان‌بندی', 'Timing')}
           </button>
         </div>
 
@@ -271,31 +273,31 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
             onClick={() => {
               const next = insertCueAt(cues, currentTime);
               onChangeCues(next, 'افزودن خط');
-              flashNotice(`خط جدید در ${formatSrtTime(currentTime)} اضافه شد.`);
+              flashNotice(tr(`خط جدید در ${formatSrtTime(currentTime)} اضافه شد.`, `Added cue at ${formatSrtTime(currentTime)}`));
             }}
           >
             <Plus size={13} />
-            خط جدید در الان
+            {tr('خط جدید در الان', 'Add Cue Here')}
           </button>
 
           <button type="button" className="pill-btn" onClick={handleFixOverlaps}>
             <Wand2 size={13} />
-            رفع هم‌پوشانی
+            {tr('رفع هم‌پوشانی', 'Fix Overlaps')}
           </button>
 
           <button type="button" className="pill-btn" onClick={handleVirastar}>
             <Sparkles size={13} />
-            ویراستار فارسی
+            {tr('ویراستار فارسی', 'Persian Polish')}
           </button>
 
           <button
             type="button"
             className="pill-btn"
             onClick={handleStripPunctuation}
-            title="حذف ویرگول، نقطه و علائم نگارشی برای استایل ریلز"
+            title={tr('حذف ویرگول، نقطه و علائم نگارشی برای استایل ریلز', 'Remove punctuation (. , ? !) for clean Reels captions')}
           >
             <Eraser size={13} />
-            حذف علائم نگارشی
+            {tr('حذف علائم نگارشی', 'No Punctuation')}
           </button>
 
           <button
@@ -305,10 +307,10 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
               setGroupMode((v) => !v);
               setSelectedIds(new Set());
             }}
-            title="انتخاب چند خط همزمان برای حذف، ادغام یا شیفت گروهی"
+            title={tr('انتخاب چند خط همزمان برای حذف، ادغام یا شیفت گروهی', 'Select multiple cues to merge, shift, or delete together')}
           >
             <CheckSquare size={13} />
-            انتخاب گروهی
+            {tr('انتخاب گروهی', 'Group Edit')}
           </button>
 
           {warningCount > 0 && (
@@ -318,32 +320,32 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
               onClick={() => setOnlyWarnings((v) => !v)}
             >
               <AlertTriangle size={13} />
-              هشدار خوانایی ({warningCount})
+              {tr(`هشدار خوانایی (${warningCount})`, `QC Warnings (${warningCount})`)}
             </button>
           )}
 
           {words && words.length > 0 && (
-            <div className="seg-group" title="بازچینی خودکار طول خطوط">
+            <div className="seg-group" title={tr('بازچینی خودکار طول خطوط', 'Re-segment cue lengths')}>
               <button
                 type="button"
                 className={segPreset === 'standard' ? 'active' : ''}
                 onClick={() => handleResegment('standard')}
               >
-                استاندارد
+                {tr('استاندارد', 'Standard')}
               </button>
               <button
                 type="button"
                 className={segPreset === 'short' ? 'active' : ''}
                 onClick={() => handleResegment('short')}
               >
-                کوتاه
+                {tr('کوتاه', 'Short')}
               </button>
               <button
                 type="button"
                 className={segPreset === 'reels' ? 'active' : ''}
                 onClick={() => handleResegment('reels')}
               >
-                ریلز
+                {tr('ریلز', 'Reels')}
               </button>
             </div>
           )}
@@ -354,18 +356,18 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
             <div className="inline-form">
               <input
                 type="text"
-                placeholder="متن فعلی..."
+                placeholder={tr('متن فعلی...', 'Find text...')}
                 value={findText}
                 onChange={(e) => setFindText(e.target.value)}
               />
               <input
                 type="text"
-                placeholder="جایگزین با..."
+                placeholder={tr('جایگزین با...', 'Replace with...')}
                 value={replaceText}
                 onChange={(e) => setReplaceText(e.target.value)}
               />
               <button type="button" className="btn btn-sm btn-primary" onClick={handleRunReplace}>
-                جایگزین کن
+                {tr('جایگزین کن', 'Replace All')}
               </button>
             </div>
           </div>
@@ -374,7 +376,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
         {showTimingTools && (
           <div className="collapsible-box">
             <div className="timing-row">
-              <span className="mini-label">شیفت سریع کل زیرنویس:</span>
+              <span className="mini-label">{tr('شیفت سریع کل زیرنویس:', 'Quick Shift All Cues:')}</span>
               <div className="btn-strip" dir="ltr">
                 {[-1, -0.5, -0.1, 0.1, 0.5, 1].map((d) => (
                   <button
@@ -383,7 +385,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                     className="pill-btn"
                     onClick={() => {
                       onChangeCues(shiftCues(cues, d), `شیفت ${d}s`);
-                      flashNotice(`کل زیرنویس ${d > 0 ? '+' : ''}${d} ثانیه جابه‌جا شد.`);
+                      flashNotice(tr(`کل زیرنویس ${d > 0 ? '+' : ''}${d} ثانیه جابه‌جا شد.`, `Shifted all cues by ${d > 0 ? '+' : ''}${d}s`));
                     }}
                   >
                     {d > 0 ? `+${d}s` : `${d}s`}
@@ -392,7 +394,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
               </div>
             </div>
             <div className="timing-row">
-              <span className="mini-label">شیفت دقیق (میلی‌ثانیه):</span>
+              <span className="mini-label">{tr('شیفت دقیق (میلی‌ثانیه):', 'Exact Shift (ms):')}</span>
               <div className="inline-form compact">
                 <input
                   type="number"
@@ -408,18 +410,18 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                     const ms = Number(customShiftMs);
                     if (!Number.isFinite(ms) || ms === 0) return;
                     onChangeCues(shiftCues(cues, ms / 1000), 'شیفت دقیق');
-                    flashNotice(`${ms > 0 ? '+' : ''}${ms} میلی‌ثانیه اعمال شد.`);
+                    flashNotice(tr(`${ms > 0 ? '+' : ''}${ms} میلی‌ثانیه اعمال شد.`, `Shifted by ${ms > 0 ? '+' : ''}${ms}ms`));
                   }}
                 >
-                  اعمال
+                  {tr('اعمال', 'Apply')}
                 </button>
                 <button
                   type="button"
                   className="pill-btn"
-                  title="تبدیل نرخ فریم ۲۳.۹۷۶ به ۲۵"
+                  title="FPS 23.976 → 25"
                   onClick={() => {
                     onChangeCues(stretchCues(cues, 23.976 / 25), 'همگام‌سازی FPS');
-                    flashNotice('تبدیل FPS (23.976 → 25) اعمال شد.');
+                    flashNotice(tr('تبدیل FPS (23.976 → 25) اعمال شد.', 'Converted FPS 23.976 → 25'));
                   }}
                 >
                   23.976→25 FPS
@@ -427,10 +429,10 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                 <button
                   type="button"
                   className="pill-btn"
-                  title="تبدیل نرخ فریم ۲۵ به ۲۳.۹۷۶"
+                  title="FPS 25 → 23.976"
                   onClick={() => {
                     onChangeCues(stretchCues(cues, 25 / 23.976), 'همگام‌سازی FPS');
-                    flashNotice('تبدیل FPS (25 → 23.976) اعمال شد.');
+                    flashNotice(tr('تبدیل FPS (25 → 23.976) اعمال شد.', 'Converted FPS 25 → 23.976'));
                   }}
                 >
                   25→23.976 FPS
@@ -443,7 +445,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
         {groupMode && (
           <div className="group-edit-bar">
             <div className="group-edit-meta">
-              <strong>ویرایش گروهی ({selectedIds.size} انتخاب‌شده)</strong>
+              <strong>{tr(`ویرایش گروهی (${selectedIds.size} انتخاب‌شده)`, `Group Edit (${selectedIds.size} selected)`)}</strong>
               <button
                 type="button"
                 className="micro-btn"
@@ -455,13 +457,15 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                   }
                 }}
               >
-                {selectedIds.size === visibleCues.length && visibleCues.length > 0 ? 'لغو انتخاب همه' : 'انتخاب همه'}
+                {selectedIds.size === visibleCues.length && visibleCues.length > 0
+                  ? tr('لغو انتخاب همه', 'Deselect All')
+                  : tr('انتخاب همه', 'Select All')}
               </button>
             </div>
             <div className="btn-row wrap">
               <button type="button" className="pill-btn" disabled={selectedIds.size < 2} onClick={handleGroupMerge}>
                 <Combine size={12} />
-                ادغام انتخاب‌شده‌ها
+                {tr('ادغام انتخاب‌شده‌ها', 'Merge Selected')}
               </button>
               <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupShift(-0.5)} dir="ltr">
                 -0.5s
@@ -470,13 +474,13 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                 +0.5s
               </button>
               <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupSpeaker('1')}>
-                گوینده ۱
+                {tr('گوینده ۱', 'Speaker 1')}
               </button>
               <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupSpeaker('2')}>
-                گوینده ۲
+                {tr('گوینده ۲', 'Speaker 2')}
               </button>
               <button type="button" className="pill-btn" disabled={!selectedIds.size} onClick={() => handleGroupSpeaker('3')}>
-                گوینده ۳
+                {tr('گوینده ۳', 'Speaker 3')}
               </button>
               <button
                 type="button"
@@ -485,7 +489,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                 onClick={handleGroupDelete}
               >
                 <Trash2 size={12} />
-                حذف انتخاب‌شده‌ها
+                {tr('حذف انتخاب‌شده‌ها', 'Delete Selected')}
               </button>
             </div>
           </div>
@@ -626,7 +630,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                     title="ترجمه همین خط با TinyTranslate"
                   >
                     <Languages size={12} />
-                    {translatingCueId === cue.id ? 'در حال ترجمه...' : 'ترجمه خط'}
+                    {translatingCueId === cue.id ? tr('در حال ترجمه...', 'Translating...') : tr('ترجمه خط', 'Translate')}
                   </button>
                   <button
                     type="button"
@@ -642,10 +646,10 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                         !cue.speaker || cue.speaker === '1' ? '2' : cue.speaker === '2' ? '3' : '1';
                       updateCueField(index, { speaker: nextSpk === '1' ? undefined : nextSpk });
                     }}
-                    title="تغییر گوینده و رنگ دیالوگ"
+                    title={tr('تغییر گوینده و رنگ دیالوگ', 'Switch speaker color')}
                   >
                     <UserRound size={12} />
-                    {cue.speaker ? SPEAKER_COLORS[cue.speaker].label : 'گوینده ۱'}
+                    {cue.speaker ? tr(SPEAKER_COLORS[cue.speaker].label, `Speaker ${cue.speaker}`) : tr('گوینده ۱', 'Speaker 1')}
                   </button>
                   <button
                     type="button"
@@ -654,10 +658,10 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                       e.stopPropagation();
                       updateCueField(index, { customYPos: cue.customYPos === 'top' ? undefined : 'top' });
                     }}
-                    title="جابه‌جایی موقت همین خط به بالای ویدیو"
+                    title={tr('جابه‌جایی موقت همین خط به بالای ویدیو', 'Move this cue to top of video')}
                   >
                     <ArrowUpToLine size={12} />
-                    {cue.customYPos === 'top' ? 'بالای صفحه ✓' : 'بالا'}
+                    {cue.customYPos === 'top' ? tr('بالای صفحه ✓', 'Top ✓') : tr('بالا', 'Top')}
                   </button>
                   <button
                     type="button"
@@ -666,10 +670,10 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                       e.stopPropagation();
                       onChangeCues(splitCue(cues, index), 'تقسیم خط');
                     }}
-                    title="تقسیم به دو خط"
+                    title={tr('تقسیم به دو خط', 'Split cue into two')}
                   >
                     <Scissors size={12} />
-                    تقسیم
+                    {tr('تقسیم', 'Split')}
                   </button>
                   {index < cues.length - 1 && (
                     <button
@@ -679,10 +683,10 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                         e.stopPropagation();
                         onChangeCues(mergeCueWithNext(cues, index), 'ادغام با بعدی');
                       }}
-                      title="ادغام با خط بعدی"
+                      title={tr('ادغام با خط بعدی', 'Merge with next cue')}
                     >
                       <Combine size={12} />
-                      ادغام با بعدی
+                      {tr('ادغام با بعدی', 'Merge Next')}
                     </button>
                   )}
                   <button

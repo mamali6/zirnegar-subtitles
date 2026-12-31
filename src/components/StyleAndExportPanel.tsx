@@ -57,6 +57,7 @@ import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
 import { addCustomFontFile, deleteCustomFont, listAndLoadCustomFonts } from '../utils/customFonts';
 import { downloadBlobSmart, downloadTextSmart } from '../utils/fileDownload';
 import { acquireWakeLock } from '../utils/wakeLock';
+import { useI18n } from '../i18n';
 
 interface StyleAndExportPanelProps {
   mode: 'style' | 'export';
@@ -91,6 +92,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   onTranslatedForBurn,
   onDownloadProgress,
 }) => {
+  const { isEn, tr } = useI18n();
   const { style } = project;
   const srcLang = normalizeTranslateLang(project.language || 'en');
   const [burnTranslateMode, setBurnTranslateMode] = useState<'none' | 'translate' | 'bilingual'>(
@@ -272,7 +274,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
-            <h3>نوع نمایش زیرنویس (کامل، تکه‌تکه، تک‌کلمه، تایپی و...)</h3>
+            <h3>{tr('نوع نمایش زیرنویس (کامل، تکه‌تکه، تک‌کلمه، تایپی و...)', 'Subtitle Display Mode (Full, Chunks, 1-Word, Typewriter...)')}</h3>
           </div>
           <div className="preset-grid">
             {DISPLAY_MODE_OPTIONS.map((opt) => (
@@ -287,8 +289,36 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                   })
                 }
               >
-                <strong>{opt.label}</strong>
-                <span>{opt.desc}</span>
+                <strong>
+                  {isEn
+                    ? opt.id === 'full'
+                      ? 'Full Sentence (Classic)'
+                      : opt.id === 'chunks'
+                        ? 'Chunks (2–4 Words)'
+                        : opt.id === 'word-by-word'
+                          ? 'Word-by-Word Pop'
+                          : opt.id === 'progressive'
+                            ? 'Progressive Typewriter'
+                            : opt.id === 'karaoke'
+                              ? 'Karaoke Word Highlight'
+                              : 'Scrolling Lyrics (2 Lines)'
+                    : opt.label}
+                </strong>
+                <span>
+                  {isEn
+                    ? opt.id === 'full'
+                      ? 'Display full subtitle cue at once'
+                      : opt.id === 'chunks'
+                        ? 'Short 2–4 word bursts ideal for Reels/Shorts'
+                        : opt.id === 'word-by-word'
+                          ? 'One word at a time synced with voice'
+                          : opt.id === 'progressive'
+                            ? 'Words appear one by one and stay'
+                            : opt.id === 'karaoke'
+                              ? 'Highlight active spoken word with color/pill'
+                              : 'Active line bold + dimmed preview of next line'
+                    : opt.desc}
+                </span>
               </button>
             ))}
           </div>
@@ -296,28 +326,28 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           <div className="form-grid-2">
             {(style.displayMode || 'full') === 'chunks' && (
               <label className="field">
-                <span>تعداد کلمه در هر تکه</span>
+                <span>{tr('تعداد کلمه در هر تکه', 'Words per Chunk')}</span>
                 <select
                   value={style.chunkWordCount || 3}
                   onChange={(e) => onUpdateStyle({ chunkWordCount: Number(e.target.value) })}
                 >
-                  <option value={2}>۲ کلمه (خیلی سریع — تیک‌تاک)</option>
-                  <option value={3}>۳ کلمه (پیشنهادی ریلز/شورتس)</option>
-                  <option value={4}>۴ کلمه (متعادل)</option>
+                  <option value={2}>{tr('۲ کلمه (خیلی سریع — تیک‌تاک)', '2 words (Ultra-fast TikTok)')}</option>
+                  <option value={3}>{tr('۳ کلمه (پیشنهادی ریلز/شورتس)', '3 words (Recommended Reels)')}</option>
+                  <option value={4}>{tr('۴ کلمه (متعادل)', '4 words (Balanced)')}</option>
                 </select>
               </label>
             )}
 
             <label className="field">
-              <span>انیمیشن ورود هر خط / تکه</span>
+              <span>{tr('انیمیشن ورود هر خط / تکه', 'Cue Entrance Animation')}</span>
               <select
                 value={style.animation || 'fade'}
                 onChange={(e) => onUpdateStyle({ animation: e.target.value as SubtitleAnimation })}
               >
-                <option value="none">بدون افکت (فوری)</option>
-                <option value="fade">محو نرم (Fade)</option>
-                <option value="pop">پاپ بزرگ‌نمایی (ریلز)</option>
-                <option value="slide">اسلاید نرم از پایین</option>
+                <option value="none">{tr('بدون افکت (فوری)', 'None (Instant)')}</option>
+                <option value="fade">{tr('محو نرم (Fade)', 'Smooth Fade')}</option>
+                <option value="pop">{tr('پاپ بزرگ‌نمایی (ریلز)', 'Reels Pop Zoom')}</option>
+                <option value="slide">{tr('اسلاید نرم از پایین', 'Slide Up')}</option>
               </select>
             </label>
           </div>
@@ -326,19 +356,19 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Palette size={16} />
-            <h3>استایل‌های آماده (سبک کپشنو — پیش‌نمایش زنده روی ویدیو)</h3>
+            <h3>{tr('استایل‌های آماده (سبک کپشنو — پیش‌نمایش زنده روی ویدیو)', 'Visual Presets (Live Preview on Video)')}</h3>
           </div>
 
           {/* Captiono-style Category Tabs */}
           <div className="preset-cat-tabs">
             {(
               [
-                ['all', 'همه'],
-                ['popular', 'محبوب'],
-                ['dynamic', 'پویا ✨'],
-                ['glass', 'شیشه‌ای'],
-                ['labels', 'برچسب خاص'],
-                ['saved', `ذخیره‌شده (${savedTemplates.length})`],
+                ['all', tr('همه', 'All')],
+                ['popular', tr('محبوب', 'Popular')],
+                ['dynamic', tr('پویا ✨', 'Dynamic ✨')],
+                ['glass', tr('شیشه‌ای', 'Glass')],
+                ['labels', tr('برچسب خاص', 'Labels')],
+                ['saved', tr(`ذخیره‌شده (${savedTemplates.length})`, `Saved (${savedTemplates.length})`)],
               ] as Array<[PresetCategory | 'saved', string]>
             ).map(([catId, catLabel]) => (
               <button
@@ -456,27 +486,30 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Wand2 size={16} />
-            <h3>استایل متفاوت قلاب شروع (Magic Split)</h3>
+            <h3>{tr('استایل متفاوت قلاب شروع (Magic Split)', 'Magic Split — Hook vs. Rest Styling')}</h3>
           </div>
           <p className="muted-hint" style={{ margin: '0 0 8px' }}>
-            چند ثانیه اول ویدیو (Hook) را با یک استایل پرانرژی متفاوت نشان بده تا مخاطب در ریلز مکث کند، سپس بقیه ویدیو با استایل اصلی پخش شود.
+            {tr(
+              'چند ثانیه اول ویدیو (Hook) را با یک استایل پرانرژی متفاوت نشان بده تا مخاطب در ریلز مکث کند، سپس بقیه ویدیو با استایل اصلی پخش شود.',
+              'Style the opening hook seconds with a bold preset to stop viewers scrolling, then switch to your main style automatically.'
+            )}
           </p>
           <div className="form-grid-2">
             <label className="field">
-              <span>مدت زمان قلاب شروع (ثانیه)</span>
+              <span>{tr('مدت زمان قلاب شروع (ثانیه)', 'Hook Duration (Seconds)')}</span>
               <select
                 value={style.hookEndSec || 0}
                 onChange={(e) => onUpdateStyle({ hookEndSec: Number(e.target.value) })}
               >
-                <option value={0}>خاموش (یک استایل برای کل ویدیو)</option>
-                <option value={3}>۳ ثانیه اول</option>
-                <option value={5}>۵ ثانیه اول (پیشنهادی ریلز)</option>
-                <option value={8}>۸ ثانیه اول</option>
-                <option value={12}>۱۲ ثانیه اول</option>
+                <option value={0}>{tr('خاموش (یک استایل برای کل ویدیو)', 'Off (Single style for entire video)')}</option>
+                <option value={3}>{tr('۳ ثانیه اول', 'First 3 seconds')}</option>
+                <option value={5}>{tr('۵ ثانیه اول (پیشنهادی ریلز)', 'First 5 seconds (Reels Recommended)')}</option>
+                <option value={8}>{tr('۸ ثانیه اول', 'First 8 seconds')}</option>
+                <option value={12}>{tr('۱۲ ثانیه اول', 'First 12 seconds')}</option>
               </select>
             </label>
             <label className="field">
-              <span>استایل ثانیه‌های قلاب (Hook)</span>
+              <span>{tr('استایل ثانیه‌های قلاب (Hook)', 'Hook Style Preset')}</span>
               <select
                 value={style.hookPreset || 'viral-yellow-pop'}
                 disabled={!style.hookEndSec}
@@ -484,7 +517,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               >
                 {(Object.keys(STYLE_PRESETS) as StylePresetId[]).map((pid) => (
                   <option key={pid} value={pid}>
-                    {STYLE_PRESETS[pid].label}
+                    {isEn ? pid.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : STYLE_PRESETS[pid].label}
                   </option>
                 ))}
               </select>
@@ -496,7 +529,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Volume2 size={16} />
-            <h3>صدا و افکت صوتی زیرنویس (۱۰۰٪ آفلاین)</h3>
+            <h3>{tr('صدا و افکت صوتی زیرنویس (۱۰۰٪ آفلاین)', 'Voice Denoise & Caption SFX (100% Offline)')}</h3>
           </div>
           <label className="switch-label">
             <input
@@ -504,11 +537,11 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               checked={Boolean(style.voiceDenoise)}
               onChange={(e) => onUpdateStyle({ voiceDenoise: e.target.checked })}
             />
-            <span>حذف نویز محیط + تقویت شفافیت صدا (Voice Enhance DSP در خروجی MP4)</span>
+            <span>{tr('حذف نویز محیط + تقویت شفافیت صدا (Voice Enhance DSP در خروجی MP4)', 'Voice Denoise & Clarity Enhance DSP (baked into MP4)')}</span>
           </label>
           <div className="form-grid-2" style={{ marginTop: 8 }}>
             <label className="field">
-              <span>افکت صوتی ورود زیرنویس (Caption SFX)</span>
+              <span>{tr('افکت صوتی ورود زیرنویس (Caption SFX)', 'Caption Entrance Sound Effect')}</span>
               <select
                 value={style.captionSfx || 'none'}
                 onChange={(e) => {
@@ -519,13 +552,13 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               >
                 {CAPTION_SFX_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
-                    {opt.label}
+                    {isEn ? opt.id.toUpperCase() : opt.label}
                   </option>
                 ))}
               </select>
             </label>
             <div className="field" style={{ justifyContent: 'flex-end' }}>
-              <span>تست افکت صوتی</span>
+              <span>{tr('تست افکت صوتی', 'Test SFX')}</span>
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
@@ -533,14 +566,14 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 onClick={() => playCaptionSfxPreview(style.captionSfx || 'none', style.sfxVolume ?? 0.35)}
               >
                 <Volume2 size={14} />
-                پخش تست صدا
+                {tr('پخش تست صدا', 'Play Preview')}
               </button>
             </div>
           </div>
           {style.captionSfx && style.captionSfx !== 'none' && (
             <label className="range-field">
               <div>
-                <span>بلندی صدای افکت</span>
+                <span>{tr('بلندی صدای افکت', 'SFX Volume')}</span>
                 <strong>{Math.round((style.sfxVolume ?? 0.35) * 100)}%</strong>
               </div>
               <input
@@ -559,30 +592,30 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
-            <h3>برچسب عنوان ثابت بالای ویدیو (تیتر قلاب ریلز)</h3>
+            <h3>{tr('برچسب عنوان ثابت بالای ویدیو (تیتر قلاب ریلز)', 'Pinned Top Header Label (Reels Hook Title)')}</h3>
           </div>
           <div className="form-grid-2">
             <label className="field">
-              <span>متن تیتر بالا (اختیاری)</span>
+              <span>{tr('متن تیتر بالا (اختیاری)', 'Top Label Text (Optional)')}</span>
               <input
                 type="text"
                 dir="auto"
-                placeholder="مثلاً: اضافه کردن قالب حرفه‌ای..."
+                placeholder={tr('مثلاً: اضافه کردن قالب حرفه‌ای...', 'e.g. 3 Tips You Need Today...')}
                 value={style.topLabelText || ''}
                 onChange={(e) => onUpdateStyle({ topLabelText: e.target.value })}
               />
             </label>
             <label className="field">
-              <span>استایل برچسب بالا</span>
+              <span>{tr('استایل برچسب بالا', 'Top Label Style')}</span>
               <select
                 value={style.topLabelStyle || 'glass'}
                 onChange={(e) => onUpdateStyle({ topLabelStyle: e.target.value as TopLabelStyle })}
               >
-                <option value="glass">شیشه‌ای مات (Glass)</option>
-                <option value="dark">مشکی کلاسیک</option>
-                <option value="gradient">گرادیان رنگی</option>
-                <option value="gold">برچسب طلایی لوکس</option>
-                <option value="neon">شیشه نئون درخشان</option>
+                <option value="glass">{tr('شیشه‌ای مات (Glass)', 'Frosted Glass')}</option>
+                <option value="dark">{tr('مشکی کلاسیک', 'Classic Dark')}</option>
+                <option value="gradient">{tr('گرادیان رنگی', 'Color Gradient')}</option>
+                <option value="gold">{tr('برچسب طلایی لوکس', 'Luxury Gold')}</option>
+                <option value="neon">{tr('شیشه نئون درخشان', 'Neon Glow')}</option>
               </select>
             </label>
           </div>
@@ -591,25 +624,25 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
-            <h3>فونت فارسی، آپلود فونت دلخواه، رنگ و جایگاه</h3>
+            <h3>{tr('فونت فارسی، آپلود فونت دلخواه، رنگ و جایگاه', 'Fonts, Custom Font Upload, Colors & Position')}</h3>
           </div>
 
           <div className="form-grid-2">
             <label className="field">
-              <span>فونت زیرنویس</span>
+              <span>{tr('فونت زیرنویس', 'Subtitle Font')}</span>
               <select
                 value={style.fontFamily}
                 onChange={(e) => onUpdateStyle({ fontFamily: e.target.value })}
               >
-                <optgroup label="فونت‌های فارسی آفلاین">
+                <optgroup label={tr('فونت‌های فارسی آفلاین', 'Built-in Offline Fonts')}>
                   {BUILTIN_FONTS.map((f) => (
                     <option key={f.family} value={f.family}>
-                      {f.label}
+                      {isEn ? f.family : f.label}
                     </option>
                   ))}
                 </optgroup>
                 {customFonts.length > 0 && (
-                  <optgroup label="فونت‌های آپلودی شما">
+                  <optgroup label={tr('فونت‌های آپلودی شما', 'Your Uploaded Fonts')}>
                     {customFonts.map((cf) => (
                       <option key={cf.id} value={cf.family}>
                         {cf.fileName}
@@ -621,14 +654,14 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </label>
 
             <label className="field">
-              <span>ضخامت فونت</span>
+              <span>{tr('ضخامت فونت', 'Font Weight')}</span>
               <select
                 value={style.fontWeight}
                 onChange={(e) => onUpdateStyle({ fontWeight: Number(e.target.value) as 500 | 700 | 800 })}
               >
-                <option value={500}>متوسط (Medium)</option>
-                <option value={700}>ضخیم (Bold)</option>
-                <option value={800}>خیلی ضخیم (ExtraBold)</option>
+                <option value={500}>{tr('متوسط (Medium)', 'Medium (500)')}</option>
+                <option value={700}>{tr('ضخیم (Bold)', 'Bold (700)')}</option>
+                <option value={800}>{tr('خیلی ضخیم (ExtraBold)', 'ExtraBold (800)')}</option>
               </select>
             </label>
           </div>
@@ -636,7 +669,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           <div className="btn-row wrap">
             <button type="button" className="btn btn-sm btn-secondary" onClick={() => fontInputRef.current?.click()}>
               <Upload size={13} />
-              آپلود فونت دلخواه (.ttf / .woff2 / .otf)
+              {tr('آپلود فونت دلخواه (.ttf / .woff2 / .otf)', 'Upload Custom Font (.ttf / .woff2 / .otf)')}
             </button>
             {customFonts.map((cf) => (
               <span key={cf.id} className="glossary-chip">
@@ -668,7 +701,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
           <label className="range-field">
             <div>
-              <span>اندازه فونت</span>
+              <span>{tr('اندازه فونت', 'Font Size')}</span>
               <strong>{style.fontSizePct.toFixed(1)}%</strong>
             </div>
             <input
@@ -683,7 +716,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
           <label className="range-field">
             <div>
-              <span>ارتفاع از پایین کادر</span>
+              <span>{tr('ارتفاع از پایین کادر', 'Vertical Position (from bottom)')}</span>
               <strong>{style.yPositionPct}%</strong>
             </div>
             <input
@@ -698,7 +731,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
           <div className="color-row">
             <label className="color-chip">
-              <span>رنگ متن اصلی</span>
+              <span>{tr('رنگ متن اصلی', 'Primary Text')}</span>
               <input
                 type="color"
                 value={style.textColor}
@@ -706,7 +739,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               />
             </label>
             <label className="color-chip">
-              <span>رنگ خط دوم (دوزبانه)</span>
+              <span>{tr('رنگ خط دوم (دوزبانه)', 'Secondary Line')}</span>
               <input
                 type="color"
                 value={style.secondaryColor}
@@ -714,7 +747,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               />
             </label>
             <label className="color-chip">
-              <span>رنگ دورخط</span>
+              <span>{tr('رنگ دورخط', 'Outline')}</span>
               <input
                 type="color"
                 value={style.outlineColor}
@@ -722,7 +755,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               />
             </label>
             <label className="color-chip">
-              <span>رنگ کادر</span>
+              <span>{tr('رنگ کادر', 'Box Color')}</span>
               <input
                 type="color"
                 value={style.boxColor}
@@ -734,7 +767,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           <div className="form-grid-2">
             <label className="range-field">
               <div>
-                <span>ضخامت دورخط</span>
+                <span>{tr('ضخامت دورخط', 'Outline Width')}</span>
                 <strong>{style.outlineWidth}px</strong>
               </div>
               <input
@@ -749,7 +782,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
             <label className="range-field">
               <div>
-                <span>سایه متن</span>
+                <span>{tr('سایه متن', 'Drop Shadow')}</span>
                 <strong>{style.shadowBlur}px</strong>
               </div>
               <input
@@ -767,7 +800,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           <div className="form-grid-2">
             <label className="range-field">
               <div>
-                <span>فاصله بین خطوط</span>
+                <span>{tr('فاصله بین خطوط', 'Line Height')}</span>
                 <strong>{(style.lineHeightScale ?? 1.42).toFixed(2)}×</strong>
               </div>
               <input
@@ -782,7 +815,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
             <label className="range-field">
               <div>
-                <span>شفافیت متن</span>
+                <span>{tr('شفافیت متن', 'Text Opacity')}</span>
                 <strong>{Math.round((style.textOpacity ?? 1) * 100)}%</strong>
               </div>
               <input
@@ -798,7 +831,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
           <label className="range-field">
             <div>
-              <span>فاصله حروف (Letter Spacing)</span>
+              <span>{tr('فاصله حروف (Letter Spacing)', 'Letter Spacing')}</span>
               <strong>{style.letterSpacingPx ?? 0}px</strong>
             </div>
             <input
@@ -818,7 +851,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 checked={style.boxEnabled}
                 onChange={(e) => onUpdateStyle({ boxEnabled: e.target.checked })}
               />
-              <span>کادر پس‌زمینه پشت زیرنویس</span>
+              <span>{tr('کادر پس‌زمینه پشت زیرنویس', 'Subtitle Background Box')}</span>
             </label>
 
             <label className="switch-label">
@@ -827,7 +860,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 checked={style.karaokeHighlight}
                 onChange={(e) => onUpdateStyle({ karaokeHighlight: e.target.checked })}
               />
-              <span>هایلایت کلمه فعال (کارائوکه)</span>
+              <span>{tr('هایلایت کلمه فعال (کارائوکه)', 'Active Word Karaoke Highlight')}</span>
             </label>
           </div>
 
@@ -835,7 +868,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             <div className="form-grid-2">
               <label className="range-field">
                 <div>
-                  <span>شفافیت کادر</span>
+                  <span>{tr('شفافیت کادر', 'Box Opacity')}</span>
                   <strong>{Math.round(style.boxOpacity * 100)}%</strong>
                 </div>
                 <input
@@ -850,7 +883,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
               <label className="range-field">
                 <div>
-                  <span>گردی گوشه کادر</span>
+                  <span>{tr('گردی گوشه کادر', 'Box Corner Radius')}</span>
                   <strong>{style.boxRadius}px</strong>
                 </div>
                 <input
@@ -868,7 +901,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           {(style.karaokeHighlight || style.displayMode === 'karaoke') && (
             <div className="color-row">
               <label className="color-chip">
-                <span>رنگ کلمه فعال (کارائوکه)</span>
+                <span>{tr('رنگ کلمه فعال (کارائوکه)', 'Highlight / Active Color')}</span>
                 <input
                   type="color"
                   value={style.highlightColor}
@@ -882,11 +915,11 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Film size={16} />
-            <h3>واترمارک کانال / آیدی (اختیاری)</h3>
+            <h3>{tr('واترمارک کانال / آیدی (اختیاری)', 'Channel Watermark (Optional)')}</h3>
           </div>
           <div className="form-grid-2">
             <label className="field">
-              <span>متن واترمارک (مثلاً @MyChannel)</span>
+              <span>{tr('متن واترمارک (مثلاً @MyChannel)', 'Watermark Text (e.g. @MyChannel)')}</span>
               <input
                 type="text"
                 dir="auto"
@@ -896,7 +929,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               />
             </label>
             <label className="field">
-              <span>جایگاه واترمارک</span>
+              <span>{tr('جایگاه واترمارک', 'Watermark Position')}</span>
               <select
                 value={style.watermarkPosition}
                 onChange={(e) =>
@@ -905,10 +938,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                   })
                 }
               >
-                <option value="top-left">بالا چپ</option>
-                <option value="top-right">بالا راست</option>
-                <option value="bottom-left">پایین چپ</option>
-                <option value="bottom-right">پایین راست</option>
+                <option value="top-left">{tr('بالا چپ', 'Top Left')}</option>
+                <option value="top-right">{tr('بالا راست', 'Top Right')}</option>
+                <option value="bottom-left">{tr('پایین چپ', 'Bottom Left')}</option>
+                <option value="bottom-right">{tr('پایین راست', 'Bottom Right')}</option>
               </select>
             </label>
           </div>
@@ -929,8 +962,8 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-head">
           <Video size={18} />
           <div>
-            <h3>چسباندن دائمی زیرنویس روی ویدیو (Hardsub آفلاین)</h3>
-            <p>پشتیبانی از موتور سریع WebCodecs با خروجی MP4 واقعی (H.264+AAC) و برش بازهٔ دلخواه.</p>
+            <h3>{tr('چسباندن دائمی زیرنویس روی ویدیو (Hardsub آفلاین)', 'Burn Hardsub into Video (100% Offline MP4)')}</h3>
+            <p>{tr('پشتیبانی از موتور سریع WebCodecs با خروجی MP4 واقعی (H.264+AAC) و برش بازهٔ دلخواه.', 'Fast WebCodecs H.264+AAC MP4 encoder with trim range, voice denoise, SFX & Fit/Fill framing.')}</p>
           </div>
         </div>
 
@@ -939,7 +972,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           <div className="trim-box">
             <div className="progress-meta">
               <span>
-                <Scissors size={13} style={{ verticalAlign: 'middle' }} /> برش بازهٔ خروجی (Trim):
+                <Scissors size={13} style={{ verticalAlign: 'middle' }} /> {tr('برش بازهٔ خروجی (Trim):', 'Trim Export Range:')}
               </span>
               <strong dir="ltr">
                 {formatShortTime(trimStartSec)} → {formatShortTime(effEnd)} ({formatShortTime(Math.max(0, effEnd - trimStartSec))})
@@ -951,18 +984,18 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 className="pill-btn"
                 onClick={() => onTrimChange(Number(currentTime.toFixed(1)), Math.max(currentTime + 1, effEnd))}
               >
-                شروع برش = الان ({formatShortTime(currentTime)})
+                {tr(`شروع برش = الان (${formatShortTime(currentTime)})`, `Set Start = Now (${formatShortTime(currentTime)})`)}
               </button>
               <button
                 type="button"
                 className="pill-btn"
                 onClick={() => onTrimChange(Math.min(trimStartSec, Math.max(0, currentTime - 1)), Number(currentTime.toFixed(1)))}
               >
-                پایان برش = الان
+                {tr('پایان برش = الان', 'Set End = Now')}
               </button>
               {(trimStartSec > 0 || (trimEndSec > 0 && trimEndSec < maxDur)) && (
                 <button type="button" className="pill-btn" onClick={() => onTrimChange(0, 0)}>
-                  کل ویدیو
+                  {tr('کل ویدیو', 'Full Video')}
                 </button>
               )}
             </div>
@@ -971,26 +1004,26 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
         <div className="field">
           <span>
-            <Languages size={13} style={{ verticalAlign: 'middle' }} /> ترجمه قبل از چسباندن (اختیاری)
+            <Languages size={13} style={{ verticalAlign: 'middle' }} /> {tr('ترجمه قبل از چسباندن (اختیاری)', 'Translate Before Burning (Optional)')}
           </span>
           <select
             value={burnTranslateMode}
             onChange={(e) => setBurnTranslateMode(e.target.value as 'none' | 'translate' | 'bilingual')}
             disabled={burning}
           >
-            <option value="none">همین زیرنویس فعلی را مستقیم بچسبان</option>
-            <option value="translate">ابتدا با TinyTranslate ترجمه کن، بعد بچسبان</option>
-            <option value="bilingual">ابتدا زیرنویس دوزبانه بساز، بعد بچسبان</option>
+            <option value="none">{tr('همین زیرنویس فعلی را مستقیم بچسبان', 'Burn current subtitles directly')}</option>
+            <option value="translate">{tr('ابتدا با TinyTranslate ترجمه کن، بعد بچسبان', 'Translate with TinyTranslate first, then burn')}</option>
+            <option value="bilingual">{tr('ابتدا زیرنویس دوزبانه بساز، بعد بچسبان', 'Create bilingual subtitles first, then burn')}</option>
           </select>
         </div>
 
         {burnTranslateMode !== 'none' && (
           <div className="field">
-            <span>زبان مقصد ترجمه قبل از چسباندن</span>
+            <span>{tr('زبان مقصد ترجمه قبل از چسباندن', 'Target Translation Language')}</span>
             <select value={burnTargetLang} onChange={(e) => setBurnTargetLang(e.target.value)} disabled={burning}>
               {TRANSLATE_LANGS.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.nameFa} ({l.nativeName})
+                  {isEn ? `${l.nameEn} (${l.nativeName})` : `${l.nameFa} (${l.nativeName})`}
                 </option>
               ))}
             </select>
@@ -1000,7 +1033,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="form-grid-2">
           <label className="field">
             <span>
-              <Zap size={12} style={{ verticalAlign: 'middle' }} /> موتور رندر ویدیو
+              <Zap size={12} style={{ verticalAlign: 'middle' }} /> {tr('موتور رندر ویدیو', 'Video Render Engine')}
             </span>
             <select
               value={engineMode}
@@ -1008,47 +1041,47 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               disabled={burning}
             >
               <option value="auto-mp4" disabled={!isWebCodecsMp4Supported()}>
-                رندر سریع MP4 واقعی (WebCodecs H.264)
+                {tr('رندر سریع MP4 واقعی (WebCodecs H.264)', 'Fast Native MP4 (WebCodecs H.264)')}
               </option>
-              <option value="compat">رندر سازگار لحظه‌ای (MediaRecorder)</option>
+              <option value="compat">{tr('رندر سازگار لحظه‌ای (MediaRecorder)', 'Compatible Realtime (MediaRecorder)')}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>نسبت تصویر خروجی</span>
+            <span>{tr('نسبت تصویر خروجی', 'Output Aspect Ratio')}</span>
             <select
               value={aspectRatio}
               onChange={(e) => onAspectRatioChange(e.target.value as AspectRatioMode)}
               disabled={burning}
             >
-              <option value="original">ابعاد اصلی ویدیو</option>
-              <option value="9:16">عمودی 9:16 (ریلز / شورتس + پس‌زمینه مات)</option>
-              <option value="1:1">مربع 1:1 (پست اینستاگرام)</option>
-              <option value="16:9">افقی 16:9 (یوتیوب)</option>
+              <option value="original">{tr('ابعاد اصلی ویدیو', 'Original Video Size')}</option>
+              <option value="9:16">{tr('عمودی 9:16 (ریلز / شورتس + پس‌زمینه مات)', 'Vertical 9:16 (Reels / Shorts)')}</option>
+              <option value="1:1">{tr('مربع 1:1 (پست اینستاگرام)', 'Square 1:1 (Instagram Feed)')}</option>
+              <option value="16:9">{tr('افقی 16:9 (یوتیوب)', 'Landscape 16:9 (YouTube)')}</option>
             </select>
           </label>
         </div>
 
         <div className="form-grid-2">
           <label className="field">
-            <span>کیفیت کدگذاری ویدیو</span>
+            <span>{tr('کیفیت کدگذاری ویدیو', 'Video Quality / Bitrate')}</span>
             <select value={bitrate} onChange={(e) => setBitrate(e.target.value as HardsubBitrate)} disabled={burning}>
-              <option value="compact">فشرده — حجم کم (2 Mbps)</option>
-              <option value="standard">استاندارد — متعادل (4 Mbps)</option>
-              <option value="high">عالی — کیفیت بالا (8 Mbps)</option>
+              <option value="compact">{tr('فشرده — حجم کم (2 Mbps)', 'Compact — Small File (2 Mbps)')}</option>
+              <option value="standard">{tr('استاندارد — متعادل (4 Mbps)', 'Standard — Balanced (4 Mbps)')}</option>
+              <option value="high">{tr('عالی — کیفیت بالا (8 Mbps)', 'High Quality (8 Mbps)')}</option>
             </select>
           </label>
 
           {aspectRatio !== 'original' && (
             <label className="field">
-              <span>حالت کادر ویدیو (Fit / Fill)</span>
+              <span>{tr('حالت کادر ویدیو (Fit / Fill)', 'Canvas Framing (Fit / Fill)')}</span>
               <select
                 value={canvasFitMode}
                 onChange={(e) => onCanvasFitModeChange(e.target.value as CanvasFitMode)}
                 disabled={burning}
               >
-                <option value="fit-blur">فیت کامل + پس‌زمینه مات (Fit)</option>
-                <option value="fill-crop">پرکردن تمام کادر بدون حاشیه (Fill)</option>
+                <option value="fit-blur">{tr('فیت کامل + پس‌زمینه مات (Fit)', 'Fit with Blurred Background')}</option>
+                <option value="fill-crop">{tr('پرکردن تمام کادر بدون حاشیه (Fill)', 'Fill Full Frame (Center Crop)')}</option>
               </select>
             </label>
           )}
@@ -1058,7 +1091,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           <div className="progress-box">
             <div className="progress-meta">
               <span>{burnStage}</span>
-              <span>{Math.round(burnRatio * 100)}٪</span>
+              <span>{Math.round(burnRatio * 100)}%</span>
             </div>
             <div className="progress-bar">
               <div style={{ width: `${Math.round(burnRatio * 100)}%` }} />
@@ -1078,13 +1111,13 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             >
               <Video size={16} />
               {burnTranslateMode === 'none'
-                ? 'ساخت و دانلود ویدیوی زیرنویس‌دار'
-                : 'ترجمه خودکار و ساخت ویدیوی زیرنویس‌دار'}
+                ? tr('ساخت و دانلود ویدیوی زیرنویس‌دار', 'Render & Download Hardsub Video')
+                : tr('ترجمه خودکار و ساخت ویدیوی زیرنویس‌دار', 'Auto-Translate & Render Hardsub Video')}
             </button>
           ) : (
             <button type="button" className="btn btn-danger full" onClick={() => abortRef.current?.abort()}>
               <StopCircle size={16} />
-              لغو ساخت ویدیو
+              {tr('لغو ساخت ویدیو', 'Cancel Render')}
             </button>
           )}
         </div>
@@ -1094,51 +1127,51 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
       <div className="section-card">
         <div className="section-head compact">
           <Download size={16} />
-          <h3>خروجی فایل زیرنویس (VLC، تلویزیون، پریمیر، یوتیوب)</h3>
+          <h3>{tr('خروجی فایل زیرنویس (VLC، تلویزیون، پریمیر، یوتیوب)', 'Export Subtitle Files (VLC, TV, Premiere, YouTube)')}</h3>
         </div>
 
         <label className="switch-label">
           <input type="checkbox" checked={bidiFix} onChange={(e) => setBidiFix(e.target.checked)} />
-          <span>اصلاح خودکار راست‌به‌چپ (BiDi / RLM) برای ترکیب فارسی و انگلیسی در VLC و تلویزیون</span>
+          <span>{tr('اصلاح خودکار راست‌به‌چپ (BiDi / RLM) برای ترکیب فارسی و انگلیسی در VLC و تلویزیون', 'Auto BiDi / RLM fix for mixed RTL+LTR subtitles in VLC & TVs')}</span>
         </label>
 
         <div className="export-grid">
           <button type="button" className="export-tile" onClick={() => handleExportText('srt')}>
             <FileText size={18} />
-            <strong>فایل SRT</strong>
-            <span>استاندارد جهانی (UTF-8 BOM فارسی)</span>
+            <strong>{tr('فایل SRT', 'SRT File')}</strong>
+            <span>{tr('استاندارد جهانی (UTF-8 BOM فارسی)', 'Universal standard (UTF-8 BOM)')}</span>
           </button>
 
           <button type="button" className="export-tile" onClick={() => handleExportText('ass')}>
             <FileCode2 size={18} />
-            <strong>فایل ASS استایل‌دار</strong>
-            <span>حفظ فونت، رنگ، کادر و گوینده‌ها</span>
+            <strong>{tr('فایل ASS استایل‌دار', 'Styled ASS File')}</strong>
+            <span>{tr('حفظ فونت، رنگ، کادر و گوینده‌ها', 'Preserves font, colors, box & speakers')}</span>
           </button>
 
           <button type="button" className="export-tile" onClick={() => handleExportText('vtt')}>
             <FileText size={18} />
-            <strong>فایل WebVTT</strong>
-            <span>مناسب وب، یوتیوب و پلیرهای مدرن</span>
+            <strong>{tr('فایل WebVTT', 'WebVTT File')}</strong>
+            <span>{tr('مناسب وب، یوتیوب و پلیرهای مدرن', 'Best for Web, YouTube & HTML5')}</span>
           </button>
 
           <button type="button" className="export-tile" onClick={() => handleExportText('txt-ts')}>
             <FileText size={18} />
-            <strong>متن زمان‌دار TXT</strong>
-            <span>متن کامل با برچسب ثانیه</span>
+            <strong>{tr('متن زمان‌دار TXT', 'Timed Transcript TXT')}</strong>
+            <span>{tr('متن کامل با برچسب ثانیه', 'Full transcript with timestamps')}</span>
           </button>
         </div>
 
         <div className="btn-row wrap" style={{ marginTop: 8 }}>
           <button type="button" className="btn btn-sm btn-secondary" onClick={() => handleExportText('txt')}>
-            دانلود متن ساده (.txt)
+            {tr('دانلود متن ساده (.txt)', 'Download Plain Text (.txt)')}
           </button>
           <button type="button" className="btn btn-sm btn-secondary" onClick={handleCopySrt}>
             {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? 'کپی شد!' : 'کپی متن SRT'}
+            {copied ? tr('کپی شد!', 'Copied!') : tr('کپی متن SRT', 'Copy SRT')}
           </button>
           <button type="button" className="btn btn-sm btn-secondary" onClick={handleSendToAvanegar}>
             <ExternalLink size={14} />
-            ارسال متن به آوانگار
+            {tr('ارسال متن به آوانگار', 'Send Text to Avanegar')}
           </button>
         </div>
       </div>
@@ -1148,10 +1181,13 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card prepare-post-box">
           <div className="section-head compact">
             <Hash size={16} />
-            <h3>آماده‌ساز کپشن، تیتر قلاب و هشتگ پست (آفلاین)</h3>
+            <h3>{tr('آماده‌ساز کپشن، تیتر قلاب و هشتگ پست (آفلاین)', 'Prepare Post — Hooks, Caption & Hashtags (Offline)')}</h3>
           </div>
           <p className="muted-hint" style={{ margin: '0 0 6px' }}>
-            روی هر تیتر پیشنهادی بزنید تا به‌عنوان برچسب ثابت بالای ویدیو (Top Hook) تنظیم شود:
+            {tr(
+              'روی هر تیتر پیشنهادی بزنید تا به‌عنوان برچسب ثابت بالای ویدیو (Top Hook) تنظیم شود:',
+              'Tap any suggested hook title to pin it as your Top Header Label on the video:'
+            )}
           </p>
           <div className="hook-list">
             {preparedPost.hooks.map((hk, i) => (
@@ -1161,7 +1197,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 className="hook-pill-btn"
                 onClick={() => {
                   onUpdateStyle({ topLabelText: hk.replace(/^[🔥⚡✅]\s*/, '') });
-                  flashSaved('تیتر قلاب روی برچسب بالای ویدیو قرار گرفت!');
+                  flashSaved(tr('تیتر قلاب روی برچسب بالای ویدیو قرار گرفت!', 'Hook pinned as Top Header Label!'));
                 }}
               >
                 {hk}
@@ -1191,22 +1227,22 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               className="btn btn-sm btn-primary"
               onClick={async () => {
                 await navigator.clipboard.writeText(customCaptionText);
-                flashSaved('کپشن و هشتگ‌های پست کپی شد!');
+                flashSaved(tr('کپشن و هشتگ‌های پست کپی شد!', 'Caption & hashtags copied!'));
               }}
             >
               <Copy size={13} />
-              کپی کامل کپشن و هشتگ‌ها
+              {tr('کپی کامل کپشن و هشتگ‌ها', 'Copy Caption & Hashtags')}
             </button>
             <button
               type="button"
               className="btn btn-sm btn-secondary"
               onClick={async () => {
                 await navigator.clipboard.writeText(preparedPost.hashtags.join(' '));
-                flashSaved('فقط هشتگ‌ها کپی شد!');
+                flashSaved(tr('فقط هشتگ‌ها کپی شد!', 'Hashtags copied!'));
               }}
             >
               <Hash size={13} />
-              کپی فقط هشتگ‌ها
+              {tr('کپی فقط هشتگ‌ها', 'Copy Hashtags Only')}
             </button>
           </div>
         </div>

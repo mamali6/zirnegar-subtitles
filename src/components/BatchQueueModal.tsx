@@ -8,6 +8,7 @@ import { loadGlossary } from '../translate/glossary';
 import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
 import { createZipBlob, type ZipEntryInput } from '../utils/zipExport';
 import { downloadBlobSmart } from '../utils/fileDownload';
+import { useI18n } from '../i18n';
 
 interface BatchQueueModalProps {
   onClose: () => void;
@@ -23,6 +24,7 @@ interface QueueItem {
 }
 
 export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDownloadProgress }) => {
+  const { isEn, tr } = useI18n();
   const [items, setItems] = useState<QueueItem[]>([]);
   const [srcLang, setSrcLang] = useState('en');
   const [tgtLang, setTgtLang] = useState('fa');
@@ -142,7 +144,7 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDow
         <div className="modal-head">
           <div className="modal-title">
             <Layers size={18} />
-            <h2>پردازش دسته‌ای (ترجمه یا زیرنویس همزمان چند فایل + خروجی ZIP)</h2>
+            <h2>{tr('پردازش دسته‌ای (ترجمه یا زیرنویس همزمان چند فایل + خروجی ZIP)', 'Batch Queue (Multi-File Subtitles / Translate + ZIP)')}</h2>
           </div>
           <button type="button" className="icon-btn" onClick={onClose}>
             <X size={18} />
@@ -151,27 +153,30 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDow
 
         <div className="modal-content">
           <p className="muted-p">
-            چند فایل `.srt` / `.vtt` / `.ass` (یا چند کلیپ ویدیو/صوت) انتخاب کنید تا همه پشت‌سرهم آفلاین ترجمه یا زیرنویس شوند و یکجا در یک فایل ZIP تحویل بگیرید.
+            {tr(
+              'چند فایل .srt / .vtt / .ass (یا چند کلیپ ویدیو/صوت) انتخاب کنید تا همه پشت‌سرهم آفلاین ترجمه یا زیرنویس شوند و یکجا در یک فایل ZIP تحویل بگیرید.',
+              'Select multiple .srt/.vtt/.ass files (or video/audio clips) to transcribe or translate offline in batch and download all as a single ZIP.'
+            )}
           </p>
 
           <div className="form-grid-2">
             <label className="field">
-              <span>زبان مبدأ فایل‌ها</span>
+              <span>{tr('زبان مبدأ فایل‌ها', 'Source Language')}</span>
               <select value={srcLang} onChange={(e) => setSrcLang(e.target.value)} disabled={running}>
                 {TRANSLATE_LANGS.map((l) => (
                   <option key={l.code} value={l.code}>
-                    {l.nameFa} ({l.nativeName})
+                    {isEn ? `${l.nameEn} (${l.nativeName})` : `${l.nameFa} (${l.nativeName})`}
                   </option>
                 ))}
               </select>
             </label>
 
             <label className="field">
-              <span>زبان مقصد ترجمه</span>
+              <span>{tr('زبان مقصد ترجمه', 'Target Language')}</span>
               <select value={tgtLang} onChange={(e) => setTgtLang(e.target.value)} disabled={running}>
                 {TRANSLATE_LANGS.map((l) => (
                   <option key={l.code} value={l.code}>
-                    {l.nameFa} ({l.nativeName})
+                    {isEn ? `${l.nameEn} (${l.nativeName})` : `${l.nameFa} (${l.nativeName})`}
                   </option>
                 ))}
               </select>
@@ -181,11 +186,11 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDow
           <div className="toggle-row">
             <label className="switch-label">
               <input type="checkbox" checked={bilingual} onChange={(e) => setBilingual(e.target.checked)} disabled={running} />
-              <span>خروجی دوزبانه (ترجمه + متن اصلی)</span>
+              <span>{tr('خروجی دوزبانه (ترجمه + متن اصلی)', 'Bilingual Output (Translated + Original)')}</span>
             </label>
             <label className="switch-label">
               <input type="checkbox" checked={bidiFix} onChange={(e) => setBidiFix(e.target.checked)} disabled={running} />
-              <span>اصلاح راست‌به‌چپ (BiDi/RLM) برای VLC و تلویزیون</span>
+              <span>{tr('اصلاح راست‌به‌چپ (BiDi/RLM) برای VLC و تلویزیون', 'Auto BiDi/RLM fix for RTL players & TVs')}</span>
             </label>
           </div>
 
@@ -193,8 +198,8 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDow
             <div className="dropzone-icon">
               <Upload size={20} />
             </div>
-            <div className="dropzone-title">انتخاب چند فایل SRT / VTT / ASS یا ویدیو</div>
-            <div className="dropzone-sub">امکان انتخاب همزمان ۱۰+ فایل (ترجمه با واژه‌نامه اختصاصی شما)</div>
+            <div className="dropzone-title">{tr('انتخاب چند فایل SRT / VTT / ASS یا ویدیو', 'Select Multiple SRT / VTT / ASS or Videos')}</div>
+            <div className="dropzone-sub">{tr('امکان انتخاب همزمان ۱۰+ فایل (ترجمه با واژه‌نامه اختصاصی شما)', 'Select 10+ files at once (uses your custom glossary)')}</div>
           </div>
           <input
             ref={fileInputRef}
@@ -240,7 +245,7 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDow
                 onClick={handleRunBatch}
               >
                 <Languages size={15} />
-                شروع پردازش دسته‌ای ({items.length} فایل)
+                {tr(`شروع پردازش دسته‌ای (${items.length} فایل)`, `Run Batch (${items.length} files)`)}
               </button>
             ) : (
               <button
@@ -250,7 +255,7 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDow
                 onClick={() => abortRef.current?.abort()}
               >
                 <StopCircle size={15} />
-                توقف صف
+                {tr('توقف صف', 'Stop Queue')}
               </button>
             )}
 
@@ -258,7 +263,7 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({ onClose, onDow
               <button type="button" className="btn btn-accent" onClick={handleDownloadZip}>
                 <FileArchive size={15} />
                 <Download size={14} />
-                دانلود همه (ZIP)
+                {tr('دانلود همه (ZIP)', 'Download All (ZIP)')}
               </button>
             )}
           </div>

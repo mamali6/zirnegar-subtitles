@@ -5,6 +5,7 @@ import { MODELS } from '../engine/models';
 import { tinyASREngine } from '../engine/tinyasrEngine';
 import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
 import { formatBytesFa, inspectStorageUsage, type StorageReport } from '../utils/storageStats';
+import { useI18n } from '../i18n';
 
 interface ModelsModalProps {
   downloadProgress: DownloadProgress | null;
@@ -19,6 +20,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
   onClose,
   onDownloadProgress,
 }) => {
+  const { isEn, tr } = useI18n();
   const [cachedAsr, setCachedAsr] = useState<string[]>([]);
   const [enFaReady, setEnFaReady] = useState(false);
   const [storage, setStorage] = useState<StorageReport | null>(null);
@@ -90,7 +92,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
         <div className="modal-head">
           <div className="modal-title">
             <HardDrive size={18} />
-            <h2>مدیریت مدل‌های آفلاین و فضای حافظه</h2>
+            <h2>{tr('مدیریت مدل‌های آفلاین و فضای حافظه', 'Offline Models & Device Storage')}</h2>
           </div>
           <button type="button" className="icon-btn" onClick={onClose}>
             <X size={18} />
@@ -103,13 +105,13 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
               <div className="progress-row">
                 <span>
                   {downloadProgress.phase === 'downloading'
-                    ? 'در حال دانلود پرسرعت (تکه‌ای و قابل ادامه):'
-                    : 'در حال بارگذاری در حافظه:'}{' '}
+                    ? tr('در حال دانلود پرسرعت (تکه‌ای و قابل ادامه):', 'Fast chunked download (resumable):')
+                    : tr('در حال بارگذاری در حافظه:', 'Loading into memory:')}{' '}
                   <strong>{downloadProgress.modelName}</strong>
                 </span>
                 <strong>
                   {(downloadProgress.loaded / 1e6).toFixed(1)} / {(downloadProgress.total / 1e6).toFixed(1)} MB (
-                  {Math.min(100, Math.round((downloadProgress.loaded / Math.max(1, downloadProgress.total)) * 100))}٪)
+                  {Math.min(100, Math.round((downloadProgress.loaded / Math.max(1, downloadProgress.total)) * 100))}%)
                 </strong>
               </div>
               <div className="progress-track">
@@ -128,15 +130,15 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
             <div className="section-card">
               <div className="section-head compact">
                 <Database size={16} />
-                <h3>مدیریت فضای حافظه دستگاه</h3>
+                <h3>{tr('مدیریت فضای حافظه دستگاه', 'Device Storage Usage')}</h3>
               </div>
               <div className="progress-meta">
                 <span>
-                  فضای کل مصرفی ({projectCount} پروژه + کش مدل‌ها):{' '}
+                  {tr(`فضای کل مصرفی (${projectCount} پروژه + کش مدل‌ها):`, `Total Used (${projectCount} projects + cached models):`)}{' '}
                   <strong>{formatBytesFa(storage.totalUsedBytes)}</strong>
                 </span>
                 {storage.quotaBytes > 0 && (
-                  <span className="muted-p">سهمیه: {formatBytesFa(storage.quotaBytes)}</span>
+                  <span className="muted-p">{tr('سهمیه:', 'Quota:')} {formatBytesFa(storage.quotaBytes)}</span>
                 )}
               </div>
               {storage.cachesBreakdown.length > 0 && (
@@ -146,7 +148,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                       <div>
                         <strong>{c.label}</strong>
                         <span className="sub">
-                          {formatBytesFa(c.bytes)} ({c.entries} فایل کش‌شده)
+                          {formatBytesFa(c.bytes)} ({c.entries} {tr('فایل کش‌شده', 'cached files')})
                         </span>
                       </div>
                       {!c.name.startsWith('zirnegar-app-') && (
@@ -156,7 +158,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                           onClick={() => handleClearSingleCache(c.name)}
                         >
                           <Trash2 size={13} />
-                          پاکسازی
+                          {tr('پاکسازی', 'Clear')}
                         </button>
                       )}
                     </div>
@@ -169,19 +171,22 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
           <div className="section-card">
             <div className="section-head compact">
               <Languages size={16} />
-              <h3>مترجم آفلاین TinyTranslate (انگلیسی ↔ فارسی)</h3>
+              <h3>{tr('مترجم آفلاین TinyTranslate (انگلیسی ↔ فارسی)', 'Offline Translator (English ↔ Persian)')}</h3>
             </div>
             <p className="muted-p">
-              با دانلود یک‌باره این بسته (~۴۸ مگابایت)، ترجمه تمام زیرنویس‌ها بین فارسی و انگلیسی حتی در حالت هواپیما انجام می‌شود.
+              {tr(
+                'با دانلود یک‌باره این بسته (~۴۸ مگابایت)، ترجمه تمام زیرنویس‌ها بین فارسی و انگلیسی حتی در حالت هواپیما انجام می‌شود.',
+                'Download once (~48 MB) to translate subtitles between English and Persian completely offline, even in airplane mode.'
+              )}
             </p>
             <div className="model-item-row">
               <div>
-                <strong>پک دوطرفه انگلیسی ↔ فارسی</strong>
-                <span className="sub">شامل هسته مشترک + واژگان و مدل‌های EN/FA</span>
+                <strong>{tr('پک دوطرفه انگلیسی ↔ فارسی', 'English ↔ Persian Pack')}</strong>
+                <span className="sub">{tr('شامل هسته مشترک + واژگان و مدل‌های EN/FA', 'Core engine + EN/FA translation models')}</span>
               </div>
               {enFaReady ? (
                 <span className="ready-pill">
-                  <CheckCircle2 size={14} /> آماده آفلاین
+                  <CheckCircle2 size={14} /> {tr('آماده آفلاین', 'Offline Ready')}
                 </span>
               ) : (
                 <button
@@ -191,7 +196,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                   onClick={handleDownloadEnFa}
                 >
                   <Download size={14} />
-                  {busyKey === 'tt-en-fa' ? 'در حال دانلود...' : 'دانلود آفلاین'}
+                  {busyKey === 'tt-en-fa' ? tr('در حال دانلود...', 'Downloading...') : tr('دانلود آفلاین', 'Download Offline')}
                 </button>
               )}
             </div>
@@ -200,7 +205,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
           <div className="section-card">
             <div className="section-head compact">
               <HardDrive size={16} />
-              <h3>مدل‌های تشخیص گفتار ویدیو (TinyASR)</h3>
+              <h3>{tr('مدل‌های تشخیص گفتار ویدیو (TinyASR)', 'Speech Recognition Models (TinyASR)')}</h3>
             </div>
             <div className="models-list">
               {MODELS.filter((m) => m.featured).map((m) => {
@@ -208,14 +213,14 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                 return (
                   <div key={m.file} className="model-item-row">
                     <div>
-                      <strong>{m.nameFa}</strong>
+                      <strong>{isEn ? m.name : m.nameFa}</strong>
                       <span className="sub">
                         {m.file} — {m.mb} MB
                       </span>
                     </div>
                     {isCached ? (
                       <span className="ready-pill">
-                        <CheckCircle2 size={14} /> آماده آفلاین
+                        <CheckCircle2 size={14} /> {tr('آماده آفلاین', 'Offline Ready')}
                       </span>
                     ) : (
                       <button
@@ -225,7 +230,7 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
                         onClick={() => handleDownloadAsr(m.file)}
                       >
                         <Download size={14} />
-                        {busyKey === m.file ? 'در حال دانلود...' : 'دانلود'}
+                        {busyKey === m.file ? tr('در حال دانلود...', 'Downloading...') : tr('دانلود', 'Download')}
                       </button>
                     )}
                   </div>
@@ -239,10 +244,10 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
           <div className="modal-foot">
             <button type="button" className="btn btn-sm btn-danger-soft" onClick={handleClearAll}>
               <Trash2 size={14} />
-              پاک کردن همه کش مدل‌ها
+              {tr('پاک کردن همه کش مدل‌ها', 'Clear All Cached Models')}
             </button>
             <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
-              بستن
+              {tr('بستن', 'Close')}
             </button>
           </div>
         </div>

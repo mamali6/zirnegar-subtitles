@@ -22,6 +22,7 @@ import { analyzeCueQuality, formatShortTime } from '../subtitles/formats';
 import { drawSubtitleOnCanvas } from '../subtitles/hardsub';
 import { playCaptionSfxPreview } from '../utils/audioFx';
 import { extractWaveformPeaks } from '../utils/waveform';
+import { useI18n } from '../i18n';
 
 interface VideoStageProps {
   projectId: string;
@@ -70,6 +71,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   onChangeDisplayMode,
   videoRef,
 }) => {
+  const { isEn, tr } = useI18n();
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -273,7 +275,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         ) : mediaUrl && !isVideo ? (
           <div className="audio-stage-placeholder">
             <Film size={34} className="muted-icon" />
-            <p>فایل صوتی متصل است — پیش‌نمایش زنده زیرنویس</p>
+            <p>{tr('فایل صوتی متصل است — پیش‌نمایش زنده زیرنویس', 'Audio attached — Live subtitle preview')}</p>
             <audio
               ref={videoRef as unknown as React.RefObject<HTMLAudioElement>}
               src={mediaUrl}
@@ -292,10 +294,10 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         ) : (
           <div className="no-video-placeholder">
             <Film size={34} />
-            <p>فقط فایل زیرنویس باز است — برای پیش‌نمایش و چسباندن، ویدیو را متصل کنید</p>
+            <p>{tr('فقط فایل زیرنویس باز است — برای پیش‌نمایش و چسباندن، ویدیو را متصل کنید', 'Subtitle-only mode — Attach a video to preview & burn hardsubs')}</p>
             <button type="button" className="btn btn-sm btn-primary" onClick={() => fileInputRef.current?.click()}>
               <Upload size={14} />
-              اتصال فایل ویدیو
+              {tr('اتصال فایل ویدیو', 'Attach Video')}
             </button>
           </div>
         )}
@@ -304,17 +306,19 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
         {showSafeZone && (
           <div className="reels-safezone-overlay" aria-hidden="true">
-            <div className="safezone-top">ناحیه تیتر بالا</div>
+            <div className="safezone-top">{tr('ناحیه تیتر بالا', 'Top Header Area')}</div>
             <div className="safezone-right-icons">
               <span>♡</span>
               <span>💬</span>
               <span>➤</span>
             </div>
-            <div className="safezone-bottom">ناحیه کپشن و دکمه‌های اینستاگرام / تیک‌تاک (زیرنویس بالاتر باشد)</div>
+            <div className="safezone-bottom">
+              {tr('ناحیه کپشن و دکمه‌های اینستاگرام / تیک‌تاک (زیرنویس بالاتر باشد)', 'Reels / TikTok caption & buttons zone (keep subtitles above)')}
+            </div>
           </div>
         )}
 
-        {aspectPreview !== 'original' && <span className="aspect-badge">قاب {aspectPreview}</span>}
+        {aspectPreview !== 'original' && <span className="aspect-badge">{tr('قاب', 'Frame')} {aspectPreview}</span>}
       </div>
 
       <input
@@ -351,10 +355,10 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             type="button"
             className={`pill-btn ${loopCue ? 'active' : ''}`}
             onClick={() => setLoopCue((v) => !v)}
-            title="تکرار مداوم خط انتخاب‌شده"
+            title={tr('تکرار مداوم خط انتخاب‌شده', 'Loop selected cue')}
           >
             <Repeat size={13} />
-            تکرار خط
+            {tr('تکرار خط', 'Loop Cue')}
           </button>
         </div>
 
@@ -365,22 +369,22 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         </div>
 
         <div className="transport-group">
-          <button type="button" className="pill-btn" onClick={cycleSpeed} title="سرعت پخش">
+          <button type="button" className="pill-btn" onClick={cycleSpeed} title={tr('سرعت پخش', 'Playback Speed')}>
             {speed}×
           </button>
           <button
             type="button"
             className={`pill-btn ${showSafeZone ? 'active' : ''}`}
             onClick={() => setShowSafeZone((v) => !v)}
-            title="نمایش ناحیه امن اینستاگرام و تیک‌تاک"
+            title={tr('نمایش ناحیه امن اینستاگرام و تیک‌تاک', 'Show Reels / TikTok Safe Zone')}
           >
-            ناحیه امن ریلز
+            {tr('ناحیه امن ریلز', 'Reels Safe Zone')}
           </button>
           <button
             type="button"
             className="icon-btn"
             onClick={() => setMuted((m) => !m)}
-            title={muted ? 'وصل صدا' : 'بی‌صدا'}
+            title={muted ? tr('وصل صدا', 'Unmute') : tr('بی‌صدا', 'Mute')}
           >
             {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>
@@ -389,10 +393,10 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               type="button"
               className="pill-btn"
               onClick={() => fileInputRef.current?.click()}
-              title="تغییر ویدیو"
+              title={tr('تغییر ویدیو', 'Replace Video')}
             >
               <Upload size={13} />
-              تعویض ویدیو
+              {tr('تعویض ویدیو', 'Swap Video')}
             </button>
           )}
         </div>
@@ -400,7 +404,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
 
       {/* Quick Display Mode Bar */}
       <div className="display-mode-strip">
-        <span className="display-mode-label">نوع نمایش:</span>
+        <span className="display-mode-label">{tr('نوع نمایش:', 'Display:')}</span>
         <div className="display-mode-pills">
           {DISPLAY_MODE_OPTIONS.map((opt) => (
             <button
@@ -410,7 +414,19 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               title={opt.desc}
               onClick={() => onChangeDisplayMode(opt.id)}
             >
-              {opt.shortLabel}
+              {isEn
+                ? opt.id === 'full'
+                  ? 'Full'
+                  : opt.id === 'chunks'
+                    ? 'Chunks'
+                    : opt.id === 'word-by-word'
+                      ? '1-Word'
+                      : opt.id === 'progressive'
+                        ? 'Typewriter'
+                        : opt.id === 'karaoke'
+                          ? 'Karaoke'
+                          : 'Lyrics'
+                : opt.shortLabel}
             </button>
           ))}
         </div>

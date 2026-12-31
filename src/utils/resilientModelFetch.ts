@@ -23,14 +23,28 @@ export function isNativeCapacitor(): boolean {
   );
 }
 
+const SHARED_CDN_ORIGIN = 'https://zirnegar-subtitles.dffdsasdasdas.workers.dev';
+
 export function loadCdnManifest(): Promise<CdnManifest | null> {
   if (manifestPromise) return manifestPromise;
-  manifestPromise = fetch('/cdn-models/manifest.json', { cache: 'force-cache' })
+  const native = isNativeCapacitor();
+  const manifestUrl = native ? `${SHARED_CDN_ORIGIN}/cdn-models/manifest.json` : '/cdn-models/manifest.json';
+  manifestPromise = fetch(manifestUrl, { mode: native ? 'cors' : 'same-origin', cache: 'force-cache' })
     .then(async (res) => {
       if (!res.ok) return null;
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('json')) return null;
-      return (await res.json()) as CdnManifest;
+      const data = (await res.json()) as CdnManifest;
+      if (native) {
+        for (const grp of ['asr', 'translate'] as const) {
+          const map = data[grp];
+          if (!map) continue;
+          for (const key of Object.keys(map)) {
+            map[key].parts = map[key].parts.map((p) => (p.startsWith('http') ? p : `${SHARED_CDN_ORIGIN}${p}`));
+          }
+        }
+      }
+      return data;
     })
     .catch(() => null);
   return manifestPromise;

@@ -4,6 +4,7 @@ import type { DownloadProgress, SubtitleCue, SubtitleProject } from '../types';
 import { normalizeTranslateLang, TRANSLATE_LANGS } from '../translate/languages';
 import { type GlossaryEntry, loadGlossary, saveGlossary } from '../translate/glossary';
 import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
+import { useI18n } from '../i18n';
 
 interface TranslatePanelProps {
   project: SubtitleProject;
@@ -25,6 +26,7 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
   onSwapBilingualLines,
   onDownloadProgress,
 }) => {
+  const { isEn, tr } = useI18n();
   const defaultSrc = normalizeTranslateLang(project.language || 'en');
   const [srcLang, setSrcLang] = useState(defaultSrc);
   const [tgtLang, setTgtLang] = useState(defaultSrc === 'fa' ? 'en' : 'fa');
@@ -111,29 +113,29 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
         <div className="section-head">
           <Languages size={17} />
           <div>
-            <h3>ترجمه آفلاین زیرنویس (TinyTranslate — ۸۲ زبان)</h3>
-            <p>تمام خطوط زیرنویس بدون نیاز به اینترنت و API روی دستگاه شما ترجمه می‌شوند.</p>
+            <h3>{tr('ترجمه آفلاین زیرنویس (TinyTranslate — ۸۲ زبان)', 'Offline Subtitle Translator (TinyTranslate — 82 Languages)')}</h3>
+            <p>{tr('تمام خطوط زیرنویس بدون نیاز به اینترنت و API روی دستگاه شما ترجمه می‌شوند.', 'Translate every subtitle cue 100% locally on your device — no internet or API key required.')}</p>
           </div>
         </div>
 
         <div className="form-grid-2">
           <label className="field">
-            <span>زبان مبدأ (زیرنویس فعلی)</span>
+            <span>{tr('زبان مبدأ (زیرنویس فعلی)', 'Source Language')}</span>
             <select value={srcLang} onChange={(e) => setSrcLang(e.target.value)} disabled={busy}>
               {TRANSLATE_LANGS.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.nameFa} ({l.nativeName})
+                  {isEn ? `${l.nameEn} (${l.nativeName})` : `${l.nameFa} (${l.nativeName})`}
                 </option>
               ))}
             </select>
           </label>
 
           <label className="field">
-            <span>زبان مقصد ترجمه</span>
+            <span>{tr('زبان مقصد ترجمه', 'Target Language')}</span>
             <select value={tgtLang} onChange={(e) => setTgtLang(e.target.value)} disabled={busy}>
               {TRANSLATE_LANGS.map((l) => (
                 <option key={l.code} value={l.code}>
-                  {l.nameFa} ({l.nativeName})
+                  {isEn ? `${l.nameEn} (${l.nativeName})` : `${l.nameFa} (${l.nativeName})`}
                 </option>
               ))}
             </select>
@@ -147,8 +149,8 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
             onClick={() => setMode('mono')}
             disabled={busy}
           >
-            <strong>تک‌زبانه (جایگزینی)</strong>
-            <span>متن زیرنویس به زبان مقصد ترجمه می‌شود (نسخه اصلی محفوظ می‌ماند)</span>
+            <strong>{tr('تک‌زبانه (جایگزینی)', 'Single Language (Replace)')}</strong>
+            <span>{tr('متن زیرنویس به زبان مقصد ترجمه می‌شود (نسخه اصلی محفوظ می‌ماند)', 'Replace subtitle text with translation (original is safely backed up)')}</span>
           </button>
           <button
             type="button"
@@ -156,22 +158,22 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
             onClick={() => setMode('bilingual')}
             disabled={busy}
           >
-            <strong>دوزبانه حرفه‌ای</strong>
-            <span>هر دو زبان روی هم با رنگ و سایز قابل تنظیم در استایل و ویدیو</span>
+            <strong>{tr('دوزبانه حرفه‌ای', 'Pro Bilingual Mode')}</strong>
+            <span>{tr('هر دو زبان روی هم با رنگ و سایز قابل تنظیم در استایل و ویدیو', 'Show both languages stacked with custom colors & sizes')}</span>
           </button>
         </div>
 
         <div className="field">
-          <span>لحن ترجمه</span>
+          <span>{tr('لحن ترجمه', 'Translation Tone')}</span>
           <div className="seg-group full">
             <button type="button" className={formality === 0 ? 'active' : ''} onClick={() => setFormality(0)}>
-              خودکار
+              {tr('خودکار', 'Auto')}
             </button>
             <button type="button" className={formality === 2 ? 'active' : ''} onClick={() => setFormality(2)}>
-              محاوره‌ای / فیلمی
+              {tr('محاوره‌ای / فیلمی', 'Casual / Movie')}
             </button>
             <button type="button" className={formality === 4 ? 'active' : ''} onClick={() => setFormality(4)}>
-              رسمی / آموزشی
+              {tr('رسمی / آموزشی', 'Formal / Educational')}
             </button>
           </div>
         </div>
@@ -179,8 +181,8 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
         {progress && (
           <div className="progress-box">
             <div className="progress-meta">
-              <span>در حال ترجمه خط {progress.done} از {progress.total}...</span>
-              <span>{Math.round((progress.done / Math.max(1, progress.total)) * 100)}٪</span>
+              <span>{tr(`در حال ترجمه خط ${progress.done} از ${progress.total}...`, `Translating cue ${progress.done} of ${progress.total}...`)}</span>
+              <span>{Math.round((progress.done / Math.max(1, progress.total)) * 100)}%</span>
             </div>
             <div className="progress-bar">
               <div style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
@@ -194,12 +196,12 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
           {!busy ? (
             <button type="button" className="btn btn-primary full" onClick={handleTranslateAll}>
               <Languages size={16} />
-              ترجمه کل {project.cues.length} خط زیرنویس
+              {tr(`ترجمه کل ${project.cues.length} خط زیرنویس`, `Translate All ${project.cues.length} Cues`)}
             </button>
           ) : (
             <button type="button" className="btn btn-danger full" onClick={() => abortRef.current?.abort()}>
               <StopCircle size={16} />
-              توقف ترجمه
+              {tr('توقف ترجمه', 'Stop Translation')}
             </button>
           )}
         </div>
@@ -210,8 +212,8 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
         <div className="section-head compact">
           <BookMarked size={16} />
           <div>
-            <h3>واژه‌نامه و عدم ترجمهٔ اسم‌ها (Glossary)</h3>
-            <p>اسم افراد، برندها یا اصطلاحات فنی (مثل React یا نام شخصیت) را وارد کنید تا ترجمه خرابشان نکند.</p>
+            <h3>{tr('واژه‌نامه و عدم ترجمهٔ اسم‌ها (Glossary)', 'Glossary & Do-Not-Translate Terms')}</h3>
+            <p>{tr('اسم افراد، برندها یا اصطلاحات فنی (مثل React یا نام شخصیت) را وارد کنید تا ترجمه خرابشان نکند.', 'Protect brand names, people, or technical terms from being altered during translation.')}</p>
           </div>
         </div>
 
@@ -219,20 +221,20 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
           <input
             type="text"
             dir="auto"
-            placeholder="کلمه مبدأ (مثلاً Docker)"
+            placeholder={tr('کلمه مبدأ (مثلاً Docker)', 'Source term (e.g. Docker)')}
             value={newSrcTerm}
             onChange={(e) => setNewSrcTerm(e.target.value)}
           />
           <input
             type="text"
             dir="auto"
-            placeholder="معادل دلخواه (خالی = حفظ عین کلمه)"
+            placeholder={tr('معادل دلخواه (خالی = حفظ عین کلمه)', 'Replacement (blank = keep exact)')}
             value={newTgtTerm}
             onChange={(e) => setNewTgtTerm(e.target.value)}
           />
           <button type="button" className="btn btn-sm btn-primary" onClick={addGlossaryTerm}>
             <Plus size={14} />
-            افزودن
+            {tr('افزودن', 'Add')}
           </button>
         </div>
 
@@ -243,7 +245,7 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
                 <strong>{g.source}</strong>
                 <span>→</span>
                 <span>{g.target}</span>
-                <button type="button" onClick={() => removeGlossaryTerm(g.id)} title="حذف">
+                <button type="button" onClick={() => removeGlossaryTerm(g.id)} title={tr('حذف', 'Remove')}>
                   <Trash2 size={11} />
                 </button>
               </span>
@@ -256,17 +258,17 @@ export const TranslatePanel: React.FC<TranslatePanelProps> = ({
         <div className="section-card success-tint">
           <div className="section-head compact">
             <CheckCircle2 size={16} />
-            <span>نسخهٔ زبان اصلی ذخیره شده است ({project.originalCues.length} خط)</span>
+            <span>{tr(`نسخهٔ زبان اصلی ذخیره شده است (${project.originalCues.length} خط)`, `Original language backup saved (${project.originalCues.length} cues)`)}</span>
           </div>
           <div className="btn-row wrap">
             <button type="button" className="btn btn-sm btn-secondary" onClick={onRestoreOriginal} disabled={busy}>
               <RotateCcw size={14} />
-              بازگردانی زبان اصلی
+              {tr('بازگردانی زبان اصلی', 'Restore Original')}
             </button>
             {project.cues.some((c) => c.secondaryText) && (
               <button type="button" className="btn btn-sm btn-secondary" onClick={onSwapBilingualLines} disabled={busy}>
                 <ArrowLeftRight size={14} />
-                جابه‌جایی ترتیب دو زبان
+                {tr('جابه‌جایی ترتیب دو زبان', 'Swap Bilingual Order')}
               </button>
             )}
           </div>

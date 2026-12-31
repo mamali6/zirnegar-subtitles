@@ -14,6 +14,7 @@ import type { SubtitleProject } from '../types';
 import { type CueSegmentPreset, formatShortTime } from '../subtitles/formats';
 import { getLangLabel } from '../engine/models';
 import { TRANSLATE_LANGS } from '../translate/languages';
+import { useI18n } from '../i18n';
 
 export interface AutoSubtitleJobSpec {
   file: File;
@@ -40,20 +41,20 @@ interface LauncherViewProps {
 }
 
 const QUICK_ASR_LANGS = [
-  { code: 'auto', label: 'تشخیص خودکار زبان (پیشنهادی)' },
-  { code: 'en', label: 'انگلیسی (مدل ۳۳.۴ MB)' },
-  { code: 'fa', label: 'فارسی (مدل ۳۵.۸ MB)' },
-  { code: 'ar', label: 'عربی (مدل ۳۱.۳ MB)' },
-  { code: 'tr', label: 'ترکی استانبولی (مدل ۳۱.۳ MB)' },
-  { code: 'de', label: 'آلمانی (مدل ۳۲.۳ MB)' },
-  { code: 'fr', label: 'فرانسوی (مدل ۳۲.۳ MB)' },
-  { code: 'es', label: 'اسپانیایی (مدل ۳۲.۲ MB)' },
-  { code: 'ru', label: 'روسی (مدل ۳۳.۴ MB)' },
-  { code: 'it', label: 'ایتالیایی (مدل ۳۲.۲ MB)' },
-  { code: 'ja', label: 'ژاپنی (مدل ۳۷ MB)' },
-  { code: 'ko', label: 'کره‌ای (مدل ۳۶ MB)' },
-  { code: 'zh-Hans', label: 'چینی (مدل ۳۷.۲ MB)' },
-  { code: 'ku-Sorani', label: 'کردی سورانی (مدل ۳۵.۱ MB)' },
+  { code: 'auto', labelFa: 'تشخیص خودکار زبان (پیشنهادی)', labelEn: 'Auto-Detect Language (Recommended)' },
+  { code: 'fa', labelFa: 'فارسی (آفلاین آماده — ۳۵.۸ MB)', labelEn: 'Persian / Farsi (Offline Ready — 35.8 MB)' },
+  { code: 'en', labelFa: 'انگلیسی (مدل ۳۳.۴ MB)', labelEn: 'English (33.4 MB)' },
+  { code: 'ar', labelFa: 'عربی (مدل ۳۱.۳ MB)', labelEn: 'Arabic (31.3 MB)' },
+  { code: 'tr', labelFa: 'ترکی استانبولی (مدل ۳۱.۳ MB)', labelEn: 'Turkish (31.3 MB)' },
+  { code: 'de', labelFa: 'آلمانی (مدل ۳۲.۳ MB)', labelEn: 'German (32.3 MB)' },
+  { code: 'fr', labelFa: 'فرانسوی (مدل ۳۲.۳ MB)', labelEn: 'French (32.3 MB)' },
+  { code: 'es', labelFa: 'اسپانیایی (مدل ۳۲.۲ MB)', labelEn: 'Spanish (32.2 MB)' },
+  { code: 'ru', labelFa: 'روسی (مدل ۳۳.۴ MB)', labelEn: 'Russian (33.4 MB)' },
+  { code: 'it', labelFa: 'ایتالیایی (مدل ۳۲.۲ MB)', labelEn: 'Italian (32.2 MB)' },
+  { code: 'ja', labelFa: 'ژاپنی (مدل ۳۷ MB)', labelEn: 'Japanese (37 MB)' },
+  { code: 'ko', labelFa: 'کره‌ای (مدل ۳۶ MB)', labelEn: 'Korean (36 MB)' },
+  { code: 'zh-Hans', labelFa: 'چینی (مدل ۳۷.۲ MB)', labelEn: 'Chinese (37.2 MB)' },
+  { code: 'ku-Sorani', labelFa: 'کردی سورانی (مدل ۳۵.۱ MB)', labelEn: 'Kurdish Sorani (35.1 MB)' },
 ];
 
 export const LauncherView: React.FC<LauncherViewProps> = ({
@@ -70,6 +71,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
   onOpenProject,
   onDeleteProject,
 }) => {
+  const { isEn, tr } = useI18n();
   const [speechLang, setSpeechLang] = useState('auto');
   const [segmentPreset, setSegmentPreset] = useState<CueSegmentPreset>('standard');
   const [autoTranslate, setAutoTranslate] = useState(false);
@@ -126,7 +128,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
             disabled={isBusy}
           >
             <Captions size={16} />
-            ساخت خودکار زیرنویس از ویدیو
+            {tr('ساخت خودکار زیرنویس از ویدیو', 'Auto-Generate Subtitles from Video')}
           </button>
           <button
             type="button"
@@ -135,7 +137,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
             disabled={isBusy}
           >
             <FileText size={16} />
-            ورود فایل SRT / VTT / ASS
+            {tr('ورود فایل SRT / VTT / ASS', 'Import SRT / VTT / ASS File')}
           </button>
         </div>
 
@@ -143,13 +145,19 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
           <div className="studio-heading">
             <h2>
               {mode === 'auto'
-                ? 'استودیوی ساخت و چسباندن زیرنویس (۱۰۰٪ روی دستگاه)'
-                : 'ویرایش، ترجمه و هاردساب فایل زیرنویس آماده'}
+                ? tr('استودیوی ساخت و چسباندن زیرنویس (۱۰۰٪ روی دستگاه)', 'Offline AI Subtitle & Hardsub Studio (100% On-Device)')
+                : tr('ویرایش، ترجمه و هاردساب فایل زیرنویس آماده', 'Edit, Translate & Burn Existing Subtitles')}
             </h2>
             <p>
               {mode === 'auto'
-                ? 'ویدیو یا فایل صوتی را انتخاب کنید؛ با TinyASR زمان‌بندی می‌شود، با TinyTranslate ترجمه می‌شود و مستقیم روی ویدیو می‌چسبد.'
-                : 'فایل زیرنویس SRT، VTT یا ASS را وارد کنید و در صورت نیاز همراه ویدیو روی آن استایل بدهید و بچسبانید.'}
+                ? tr(
+                    'ویدیو یا فایل صوتی را انتخاب کنید؛ با TinyASR زمان‌بندی می‌شود، با TinyTranslate ترجمه می‌شود و مستقیم روی ویدیو می‌چسبد.',
+                    'Pick a video or audio file — transcribe with TinyASR, translate offline with TinyTranslate, style & burn directly into MP4.'
+                  )
+                : tr(
+                    'فایل زیرنویس SRT، VTT یا ASS را وارد کنید و در صورت نیاز همراه ویدیو روی آن استایل بدهید و بچسبانید.',
+                    'Import any SRT, VTT, or ASS subtitle file and optionally attach a video to preview, style & burn hardsubs.'
+                  )}
             </p>
           </div>
 
@@ -160,11 +168,11 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                 value={speechLang}
                 onChange={(e) => setSpeechLang(e.target.value)}
                 disabled={isBusy}
-                aria-label="زبان گفتار"
+                aria-label={tr('زبان گفتار', 'Speech Language')}
               >
                 {QUICK_ASR_LANGS.map((l) => (
                   <option key={l.code} value={l.code}>
-                    {l.label}
+                    {isEn ? l.labelEn : l.labelFa}
                   </option>
                 ))}
               </select>
@@ -174,11 +182,11 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                 value={segmentPreset}
                 onChange={(e) => setSegmentPreset(e.target.value as CueSegmentPreset)}
                 disabled={isBusy}
-                aria-label="الگوی خطوط"
+                aria-label={tr('الگوی خطوط', 'Line Pattern')}
               >
-                <option value="standard">استاندارد (فیلم / یوتیوب)</option>
-                <option value="short">کوتاه و تمیز</option>
-                <option value="reels">ریلز / شورتس (سریع)</option>
+                <option value="standard">{tr('استاندارد (فیلم / یوتیوب)', 'Standard (Movie / YouTube)')}</option>
+                <option value="short">{tr('کوتاه و تمیز', 'Short & Clean')}</option>
+                <option value="reels">{tr('ریلز / شورتس (سریع)', 'Reels / Shorts (Fast)')}</option>
               </select>
             </div>
           )}
@@ -197,7 +205,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                     onClick={() => mediaInputRef.current?.click()}
                   >
                     <Captions size={18} />
-                    انتخاب ویدیو و ساخت زیرنویس
+                    {tr('انتخاب ویدیو و ساخت زیرنویس', 'Pick Video & Generate Subtitles')}
                   </button>
                   <button
                     type="button"
@@ -206,7 +214,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                     onClick={() => manualVideoRef.current?.click()}
                   >
                     <Film size={15} />
-                    زیرنویس دستی
+                    {tr('زیرنویس دستی', 'Manual Subtitles')}
                   </button>
                 </div>
 
@@ -219,8 +227,8 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                       disabled={isBusy}
                     />
                     <span>
-                      <Languages size={14} style={{ verticalAlign: 'middle', marginLeft: 5 }} />
-                      ترجمه خودکار بلافاصله پس از استخراج (TinyTranslate)
+                      <Languages size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 5 }} />
+                      {tr('ترجمه خودکار بلافاصله پس از استخراج (TinyTranslate)', 'Auto-translate right after transcription (TinyTranslate)')}
                     </span>
                   </label>
 
@@ -234,7 +242,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                       >
                         {TRANSLATE_LANGS.map((l) => (
                           <option key={l.code} value={l.code}>
-                            به {l.nameFa} ({l.nativeName})
+                            {isEn ? `To ${l.nameEn} (${l.nativeName})` : `به ${l.nameFa} (${l.nativeName})`}
                           </option>
                         ))}
                       </select>
@@ -244,8 +252,8 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                         onChange={(e) => setBilingual(e.target.value === 'bi')}
                         disabled={isBusy}
                       >
-                        <option value="mono">تک‌زبانه (فقط ترجمه)</option>
-                        <option value="bi">دوزبانه (ترجمه + اصلی)</option>
+                        <option value="mono">{tr('تک‌زبانه (فقط ترجمه)', 'Single language (Translation only)')}</option>
+                        <option value="bi">{tr('دوزبانه (ترجمه + اصلی)', 'Bilingual (Translated + Original)')}</option>
                       </select>
                     </div>
                   )}
@@ -271,9 +279,12 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                 <div className="dropzone-icon">
                   <Upload size={20} />
                 </div>
-                <div className="dropzone-title">آپلود یا کشیدن فایل ویدیو و صدا</div>
+                <div className="dropzone-title">{tr('آپلود یا کشیدن فایل ویدیو و صدا', 'Upload or Drop Video / Audio File')}</div>
                 <div className="dropzone-sub">
-                  پشتیبانی از MP4، MOV، WebM، MKV، MP3، WAV و M4A — پردازش ۱۰۰٪ آفلاین روی دستگاه
+                  {tr(
+                    'پشتیبانی از MP4، MOV، WebM، MKV، MP3، WAV و M4A — پردازش ۱۰۰٪ آفلاین روی دستگاه',
+                    'Supports MP4, MOV, WebM, MKV, MP3, WAV & M4A — 100% offline on-device processing'
+                  )}
                 </div>
               </div>
             </div>
@@ -328,9 +339,13 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                 <FileText size={20} />
               </div>
               <div className="dropzone-title">
-                {pendingSubFile ? pendingSubFile.name : '۱. انتخاب فایل زیرنویس (.srt / .vtt / .ass)'}
+                {pendingSubFile
+                  ? pendingSubFile.name
+                  : tr('۱. انتخاب فایل زیرنویس (.srt / .vtt / .ass)', '1. Pick Subtitle File (.srt / .vtt / .ass)')}
               </div>
-              <div className="dropzone-sub">اجباری — پشتیبانی کامل از فارسی و یونیکد</div>
+              <div className="dropzone-sub">
+                {tr('اجباری — پشتیبانی کامل از فارسی و یونیکد', 'Required — Full UTF-8 & Persian Windows-1256 support')}
+              </div>
             </div>
 
             <div
@@ -341,9 +356,13 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                 <Film size={20} />
               </div>
               <div className="dropzone-title">
-                {pendingPairVideo ? pendingPairVideo.name : '۲. انتخاب ویدیوی همراه (اختیاری)'}
+                {pendingPairVideo
+                  ? pendingPairVideo.name
+                  : tr('۲. انتخاب ویدیوی همراه (اختیاری)', '2. Attach Matching Video (Optional)')}
               </div>
-              <div className="dropzone-sub">برای پیش‌نمایش زنده و چسباندن (Hardsub) روی ویدیو</div>
+              <div className="dropzone-sub">
+                {tr('برای پیش‌نمایش زنده و چسباندن (Hardsub) روی ویدیو', 'For live preview and burning hardsubs into MP4')}
+              </div>
             </div>
 
             <div style={{ gridColumn: '1 / -1' }}>
@@ -361,7 +380,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                 }}
               >
                 <FolderOpen size={16} />
-                باز کردن در استودیوی زیرنویس
+                {tr('باز کردن در استودیوی زیرنویس', 'Open in Subtitle Studio')}
               </button>
             </div>
 
@@ -400,7 +419,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
           <input
             type="text"
             className="search-input"
-            placeholder="جستجو در نام پروژه و متن زیرنویس‌ها..."
+            placeholder={tr('جستجو در نام پروژه و متن زیرنویس‌ها...', 'Search project titles and subtitle text...')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -410,20 +429,23 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
           className="select-box"
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'cues')}
-          aria-label="مرتب‌سازی"
+          aria-label={tr('مرتب‌سازی', 'Sort')}
         >
-          <option value="newest">جدیدترین</option>
-          <option value="oldest">قدیمی‌ترین</option>
-          <option value="cues">بیشترین خط زیرنویس</option>
+          <option value="newest">{tr('جدیدترین', 'Newest')}</option>
+          <option value="oldest">{tr('قدیمی‌ترین', 'Oldest')}</option>
+          <option value="cues">{tr('بیشترین خط زیرنویس', 'Most Cues')}</option>
         </select>
       </div>
 
       {visibleProjects.length === 0 ? (
         <div className="empty-archive-card">
           <Captions size={34} />
-          <h3>هنوز پروژه زیرنویسی ذخیره نشده است</h3>
+          <h3>{tr('هنوز پروژه زیرنویسی ذخیره نشده است', 'No Subtitle Projects Saved Yet')}</h3>
           <p>
-            یک ویدیو یا فایل SRT انتخاب کنید تا پروژه به‌صورت آفلاین در دستگاه ذخیره شود و هر زمان بتوانید ویرایش، ترجمه یا هاردساب کنید.
+            {tr(
+              'یک ویدیو یا فایل SRT انتخاب کنید تا پروژه به‌صورت آفلاین در دستگاه ذخیره شود و هر زمان بتوانید ویرایش، ترجمه یا هاردساب کنید.',
+              'Pick a video or SRT file to save your project offline on this device and edit, translate, style, or burn hardsubs anytime.'
+            )}
           </p>
         </div>
       ) : (
@@ -432,15 +454,21 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
             <article key={p.id} className="note-card" onClick={() => onOpenProject(p)}>
               <div className="note-card-top">
                 <span className="cat-pill">
-                  {p.bilingualMode ? '🌐 دوزبانه' : p.translatedLang ? '🌍 ترجمه‌شده' : p.isVideo ? '🎬 ویدیو' : '📝 زیرنویس'}
+                  {p.bilingualMode
+                    ? tr('🌐 دوزبانه', '🌐 Bilingual')
+                    : p.translatedLang
+                      ? tr('🌍 ترجمه‌شده', '🌍 Translated')
+                      : p.isVideo
+                        ? tr('🎬 ویدیو', '🎬 Video')
+                        : tr('📝 زیرنویس', '📝 Subtitles')}
                 </span>
                 <button
                   type="button"
                   className="icon-btn-xs"
-                  title="حذف پروژه"
+                  title={tr('حذف پروژه', 'Delete Project')}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (window.confirm(`پروژه «${p.title}» حذف شود؟`)) {
+                    if (window.confirm(tr(`پروژه «${p.title}» حذف شود؟`, `Delete project "${p.title}"?`))) {
                       onDeleteProject(p.id);
                     }
                   }}
@@ -458,11 +486,11 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
               )}
 
               <div className="note-card-meta">
-                <span>{p.cues.length} خط</span>
+                <span>{p.cues.length} {tr('خط', 'cues')}</span>
                 <span>
                   <Clock size={12} /> {formatShortTime(p.durationSec)}
                 </span>
-                <span>{getLangLabel(p.language)}</span>
+                <span>{isEn ? p.language.toUpperCase() : getLangLabel(p.language)}</span>
                 {p.translatedLang && <span className="lang-arrow">→ {p.translatedLang.toUpperCase()}</span>}
               </div>
             </article>
