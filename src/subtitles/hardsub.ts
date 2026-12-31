@@ -1442,37 +1442,70 @@ async function burnSubtitlesWebCodecsMp4(
     if (!chosenCodec) throw new Error('WEBCODECS_UNSUPPORTED');
 
     let decodedAudio: AudioBuffer | null = null;
-    let canEncodeAudio = false;
-    if (typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
+    let audioCfg: {
+      muxCodec: 'aac' | 'opus';
+      webCodec: string;
+      sampleRate: number;
+      channels: number;
+      bitrate: number;
+    } | null = null;
+
+    // 1) Decode source video's audio track (or generate silent base if only bgMusicBlob is provided)
+    try {
+      const ac = new AudioContext();
       try {
-        const ac = new AudioContext();
-        try {
-          decodedAudio = await ac.decodeAudioData(await videoBlob.arrayBuffer());
-          const aSup = await AudioEncoder.isConfigSupported({
-            codec: 'mp4a.40.2',
-            sampleRate: decodedAudio.sampleRate,
-            numberOfChannels: Math.min(2, decodedAudio.numberOfChannels),
-            bitrate: 128_000,
-          }).catch(() => ({ supported: false }));
-          canEncodeAudio = Boolean(aSup.supported);
-        } finally {
-          await ac.close().catch(() => {});
+        decodedAudio = await ac.decodeAudioData(await videoBlob.arrayBuffer());
+      } finally {
+        await ac.close().catch(() => {});
+      }
+    } catch {
+      decodedAudio = null;
+    }
+
+    const wantsAudio = Boolean(decodedAudio || options.bgMusicBlob || (options.style.captionSfx && options.style.captionSfx !== 'none'));
+
+    // 2) Probe best supported WebCodecs AudioEncoder config (AAC first for universal MP4, Opus fallback for Chromium/Windows!)
+    if (wantsAudio && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
+      const candidates: Array<{
+        muxCodec: 'aac' | 'opus';
+        webCodec: string;
+        sampleRate: number;
+        channels: number;
+        bitrate: number;
+      }> = [
+        { muxCodec: 'aac', webCodec: 'mp4a.40.2', sampleRate: 48000, channels: 2, bitrate: 128_000 },
+        { muxCodec: 'aac', webCodec: 'mp4a.40.2', sampleRate: 44100, channels: 2, bitrate: 128_000 },
+        { muxCodec: 'aac', webCodec: 'mp4a.40.2', sampleRate: 48000, channels: 1, bitrate: 96_000 },
+        { muxCodec: 'opus', webCodec: 'opus', sampleRate: 48000, channels: 2, bitrate: 128_000 },
+        { muxCodec: 'opus', webCodec: 'opus', sampleRate: 48000, channels: 1, bitrate: 96_000 },
+      ];
+      for (const cand of candidates) {
+        const sup = await AudioEncoder.isConfigSupported({
+          codec: cand.webCodec,
+          sampleRate: cand.sampleRate,
+          numberOfChannels: cand.channels,
+          bitrate: cand.bitrate,
+        }).catch(() => ({ supported: false }));
+        if (sup.supported) {
+          audioCfg = cand;
+          break;
         }
-      } catch {
-        decodedAudio = null;
-        canEncodeAudio = false;
       }
     }
 
-    const audioChannels = decodedAudio ? Math.min(2, decodedAudio.numberOfChannels) : 2;
+    // NEVER silently export a muted video if the source had audio and WebCodecs cannot encode audio!
+    if (decodedAudio && !audioCfg) {
+      throw new Error('WEBCODECS_AUDIO_UNSUPPORTED');
+    }
+
+    const audioChannels = audioCfg ? audioCfg.channels : 2;
     const target = new ArrayBufferTarget();
     const muxer = new Muxer({
       target,
       video: { codec: 'avc', width, height },
-      audio:
-        canEncodeAudio && decodedAudio
-          ? { codec: 'aac', numberOfChannels: audioChannels, sampleRate: decodedAudio.sampleRate }
-          : undefined,
+      audio: audioCfg
+        ? { codec: audioCfg.muxCodec, numberOfChannels: audioCfg.channels, sampleRate: audioCfg.sampleRate }
+        : undefined,
       fastStart: 'in-memory',
       firstTimestampBehavior: 'offset',
     });
@@ -1487,18 +1520,22 @@ async function burnSubtitlesWebCodecsMp4(
     videoEncoder.configure({ codec: chosenCodec, width, height, bitrate: videoBitrate, framerate: fps });
 
     let audioEncoder: AudioEncoder | null = null;
-    if (canEncodeAudio && decodedAudio) {
+    let audioChunkCount = 0;
+    if (audioCfg) {
       audioEncoder = new AudioEncoder({
-        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+        output: (chunk, meta) => {
+          audioChunkCount++;
+          muxer.addAudioChunk(chunk, meta);
+        },
         error: (e) => {
           encodeErr = e instanceof Error ? e : new Error(String(e));
         },
       });
       audioEncoder.configure({
-        codec: 'mp4a.40.2',
-        sampleRate: decodedAudio.sampleRate,
-        numberOfChannels: audioChannels,
-        bitrate: 128_000,
+        codec: audioCfg.webCodec,
+        sampleRate: audioCfg.sampleRate,
+        numberOfChannels: audioCfg.channels,
+        bitrate: audioCfg.bitrate,
       });
     }
 
@@ -1552,7 +1589,7 @@ async function burnSubtitlesWebCodecsMp4(
     await videoEncoder.flush();
     videoEncoder.close();
 
-    if (audioEncoder && decodedAudio) {
+    if (audioEncoder && audioCfg) {
       // Optionally decode Background Music blob for offline mixing
       let bgMusicBuffer: AudioBuffer | null = null;
       if (options.bgMusicBlob) {
@@ -1568,23 +1605,33 @@ async function burnSubtitlesWebCodecsMp4(
         }
       }
 
-      // Apply offline Voice Denoise DSP + mix Caption SFX + mix Background Music directly into exported MP4 audio!
-      const processedAudio = await processAudioWithDenoiseAndSfx(decodedAudio, {
-        denoise: Boolean(options.style.voiceDenoise),
+      // If video had no native audio but user added BG music or SFX, build a silent base AudioBuffer
+      let baseAudio = decodedAudio;
+      if (!baseAudio) {
+        const tmpOff = new OfflineAudioContext(audioCfg.channels, Math.max(1, Math.ceil(endSec * audioCfg.sampleRate)), audioCfg.sampleRate);
+        baseAudio = tmpOff.createBuffer(audioCfg.channels, Math.max(1, Math.ceil(endSec * audioCfg.sampleRate)), audioCfg.sampleRate);
+      }
+
+      // Apply offline Voice Denoise DSP + mix Caption SFX + mix Background Music & resample to exact encoder sampleRate/channels!
+      const processedAudio = await processAudioWithDenoiseAndSfx(baseAudio, {
+        denoise: Boolean(options.style.voiceDenoise && decodedAudio),
         sfx: options.style.captionSfx || 'none',
         sfxVolume: options.style.sfxVolume ?? 0.35,
         cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
         trimStartSec: startSec,
         trimEndSec: endSec,
+        targetSampleRate: audioCfg.sampleRate,
+        targetChannels: audioCfg.channels,
         bgMusicBuffer,
         bgMusicVolume: options.bgMusicVolume ?? 0.18,
       });
 
       const sr = processedAudio.sampleRate;
-      const chunkSamples = Math.min(4096, sr);
+      const chunkSamples = audioCfg.muxCodec === 'opus' ? 960 : 1024;
 
       for (let pos = 0; pos < processedAudio.length; pos += chunkSamples) {
         if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
+        if (encodeErr) throw encodeErr;
         const count = Math.min(chunkSamples, processedAudio.length - pos);
         const planar = new Float32Array(count * audioChannels);
         for (let ch = 0; ch < audioChannels; ch++) {
@@ -1602,9 +1649,16 @@ async function burnSubtitlesWebCodecsMp4(
         });
         audioEncoder.encode(audioData);
         audioData.close();
+        if (audioEncoder.encodeQueueSize > 16) {
+          await audioEncoder.flush();
+        }
       }
       await audioEncoder.flush();
       audioEncoder.close();
+      if (encodeErr) throw encodeErr;
+      if (decodedAudio && audioChunkCount === 0) {
+        throw new Error('WEBCODECS_AUDIO_EMPTY');
+      }
     }
 
     muxer.finalize();
@@ -1641,8 +1695,11 @@ export async function burnSubtitlesToVideo(
   video.src = videoUrl;
   video.playsInline = true;
   video.muted = false;
+  video.volume = 1;
   video.crossOrigin = 'anonymous';
   video.preload = 'auto';
+  video.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:2px;height:2px;opacity:0.001;pointer-events:none;';
+  document.body.appendChild(video);
 
   let audioCtx: AudioContext | null = null;
   let rafId = 0;
@@ -1776,6 +1833,7 @@ export async function burnSubtitlesToVideo(
     video.pause();
     video.removeAttribute('src');
     video.load();
+    video.remove();
     URL.revokeObjectURL(videoUrl);
     if (audioCtx) {
       await audioCtx.close().catch(() => {});

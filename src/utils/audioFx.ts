@@ -101,27 +101,23 @@ export async function processAudioWithDenoiseAndSfx(
     cueStartTimesSec: number[];
     trimStartSec: number;
     trimEndSec: number;
+    targetSampleRate?: number;
+    targetChannels?: number;
     bgMusicBuffer?: AudioBuffer | null;
     bgMusicVolume?: number;
   }
 ): Promise<AudioBuffer> {
-  const sr = input.sampleRate;
-  const chCount = Math.min(2, input.numberOfChannels);
-  const startSample = Math.max(0, Math.floor(options.trimStartSec * sr));
-  const endSample = Math.min(input.length, Math.floor(options.trimEndSec * sr));
-  const length = Math.max(1, endSample - startSample);
+  const sr = options.targetSampleRate || input.sampleRate || 48000;
+  const chCount = options.targetChannels || Math.min(2, Math.max(1, input.numberOfChannels));
+  const clipStart = Math.max(0, Math.min(input.duration, options.trimStartSec));
+  const clipEnd = Math.max(clipStart + 0.05, Math.min(input.duration, options.trimEndSec));
+  const clipDur = Math.max(0.05, clipEnd - clipStart);
+  const length = Math.max(1, Math.ceil(clipDur * sr));
 
   const off = new OfflineAudioContext(chCount, length, sr);
 
-  // Copy trimmed audio slice
-  const trimmedBuf = off.createBuffer(chCount, length, sr);
-  for (let ch = 0; ch < chCount; ch++) {
-    const srcData = input.getChannelData(Math.min(ch, input.numberOfChannels - 1));
-    trimmedBuf.getChannelData(ch).set(srcData.subarray(startSample, endSample));
-  }
-
   const srcNode = off.createBufferSource();
-  srcNode.buffer = trimmedBuf;
+  srcNode.buffer = input;
 
   if (options.denoise) {
     const hpf = off.createBiquadFilter();
@@ -156,7 +152,7 @@ export async function processAudioWithDenoiseAndSfx(
     srcNode.connect(off.destination);
   }
 
-  srcNode.start(0);
+  srcNode.start(0, clipStart, clipDur);
   const rendered = await off.startRendering();
 
   // Soft adaptive noise gate on quiet sections when denoise is enabled
