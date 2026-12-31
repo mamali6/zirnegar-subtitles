@@ -85,12 +85,26 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [dragMoveMode, setDragMoveMode] = useState(false);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+  const [videoDims, setVideoDims] = useState<{ w: number; h: number } | null>(null);
+  const [stageTick, setStageTick] = useState(0);
   const subDragRef = useRef<{
     startX: number;
     startY: number;
     origXOffset: number;
     origYPct: number;
   } | null>(null);
+
+  useEffect(() => {
+    setVideoDims(null);
+  }, [mediaUrl]);
+
+  useEffect(() => {
+    const el = overlayCanvasRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setStageTick((n) => n + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Dragging cue on timeline (move body or resize left/right handle)
   const dragStateRef = useRef<{
@@ -172,7 +186,29 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           const cueToShow = playing ? liveCue : liveCue || previewCue;
           const cueIdx = cueToShow ? cues.findIndex((c) => c.id === cueToShow.id) : -1;
           const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
-          drawSubtitleOnCanvas(ctx, w, h, cueToShow, t, style, nextCue);
+
+          // Match the exact visible video frame rectangle (fixes portrait 9:16 videos inside wide desktop viewports!)
+          let drawX = 0;
+          let drawY = 0;
+          let drawW = w;
+          let drawH = h;
+          const vw = vid?.videoWidth || videoDims?.w || 0;
+          const vh = vid?.videoHeight || videoDims?.h || 0;
+          if (aspectPreview === 'original' && isVideo && vw > 0 && vh > 0) {
+            const scale = Math.min(w / vw, h / vh);
+            drawW = Math.max(2, Math.round(vw * scale));
+            drawH = Math.max(2, Math.round(vh * scale));
+            drawX = Math.round((w - drawW) / 2);
+            drawY = Math.round((h - drawH) / 2);
+          }
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(drawX, drawY, drawW, drawH);
+          ctx.clip();
+          ctx.translate(drawX, drawY);
+          drawSubtitleOnCanvas(ctx, drawW, drawH, cueToShow, t, style, nextCue);
+          ctx.restore();
         }
       }
       if (playing) {
@@ -181,7 +217,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     };
     render();
     return () => cancelAnimationFrame(raf);
-  }, [cues, currentTime, playing, previewCue, style, videoRef, aspectPreview]);
+  }, [cues, currentTime, playing, previewCue, style, videoRef, aspectPreview, isVideo, videoDims, stageTick]);
 
   useEffect(() => {
     const vid = videoRef.current;
@@ -277,8 +313,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             onEnded={() => setPlaying(false)}
             onTimeUpdate={(e) => onTimeUpdate(e.currentTarget.currentTime)}
             onLoadedMetadata={(e) => {
-              if (Number.isFinite(e.currentTarget.duration)) {
-                onDurationChange(e.currentTarget.duration);
+              const v = e.currentTarget;
+              if (v.videoWidth > 0 && v.videoHeight > 0) {
+                setVideoDims({ w: v.videoWidth, h: v.videoHeight });
+              }
+              if (Number.isFinite(v.duration)) {
+                onDurationChange(v.duration);
               }
             }}
           />

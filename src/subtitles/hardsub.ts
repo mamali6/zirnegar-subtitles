@@ -743,9 +743,13 @@ export function drawSubtitleOnCanvas(
 
   const displayMode = effectiveStyle.displayMode || (effectiveStyle.karaokeHighlight ? 'karaoke' : 'full');
   const baseDim = Math.min(w, h);
-  const primarySize = Math.max(16, Math.min(82, Math.round(baseDim * (effectiveStyle.fontSizePct / 100))));
-  const secondarySize = Math.max(14, Math.round(primarySize * 0.78));
-  const maxWidth = w * (Math.max(50, Math.min(96, effectiveStyle.maxWidthPct)) / 100);
+  const primarySize = Math.max(15, Math.min(82, Math.round(baseDim * (effectiveStyle.fontSizePct / 100))));
+  const secondarySize = Math.max(13, Math.round(primarySize * 0.78));
+  const reservedPadX = isCreativeFrame ? Math.round(primarySize * 2.4) : Math.round(primarySize * 1.3);
+  const maxWidth = Math.max(
+    60,
+    Math.min(w * (Math.max(50, Math.min(92, effectiveStyle.maxWidthPct)) / 100), w - reservedPadX - 24)
+  );
   const fontStack = `"${effectiveStyle.fontFamily}", Vazirmatn, Tahoma, system-ui, sans-serif`;
   const lineHFactor = Math.max(1.15, Math.min(1.9, effectiveStyle.lineHeightScale || 1.44));
   const baseTextOpacity = Math.max(0.25, Math.min(1, effectiveStyle.textOpacity ?? 1));
