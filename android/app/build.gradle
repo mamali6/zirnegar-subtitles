@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "app.zirnegar.subtitles"
         minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion 35
         versionCode (System.getenv("GITHUB_RUN_NUMBER") ? Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER")) + 10 : 10)
-        versionName "2.0"
+        versionName "2.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -31,6 +32,8 @@ android {
                 storePassword System.getenv("RELEASE_STORE_PASSWORD") ?: "zirnegar2026"
                 keyAlias System.getenv("RELEASE_KEY_ALIAS") ?: "zirnegar"
                 keyPassword System.getenv("RELEASE_KEY_PASSWORD") ?: "zirnegar2026"
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
