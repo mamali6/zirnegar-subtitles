@@ -101,6 +101,8 @@ export async function processAudioWithDenoiseAndSfx(
     cueStartTimesSec: number[];
     trimStartSec: number;
     trimEndSec: number;
+    bgMusicBuffer?: AudioBuffer | null;
+    bgMusicVolume?: number;
   }
 ): Promise<AudioBuffer> {
   const sr = input.sampleRate;
@@ -204,6 +206,28 @@ export async function processAudioWithDenoiseAndSfx(
             d[offsetSample + i] = Math.max(-1, Math.min(1, d[offsetSample + i] + sfxPcm[i]));
           }
         }
+      }
+    }
+  }
+
+  // Mix optional offline Background Music (looped + gentle fade-in/out under voice)
+  if (options.bgMusicBuffer && options.bgMusicBuffer.length > 0) {
+    const bgVol = Math.max(0.02, Math.min(0.85, options.bgMusicVolume ?? 0.18));
+    const bgBuf = options.bgMusicBuffer;
+    const bgRatio = bgBuf.sampleRate / sr;
+    const fadeSamples = Math.min(Math.floor(sr * 1.2), Math.floor(length / 4));
+    for (let ch = 0; ch < chCount; ch++) {
+      const dst = rendered.getChannelData(ch);
+      const src = bgBuf.getChannelData(Math.min(ch, bgBuf.numberOfChannels - 1));
+      const srcLen = src.length;
+      for (let i = 0; i < length; i++) {
+        const bgIdx = Math.floor(i * bgRatio) % srcLen;
+        let env = 1;
+        if (fadeSamples > 0) {
+          if (i < fadeSamples) env = i / fadeSamples;
+          else if (i > length - fadeSamples) env = (length - i) / fadeSamples;
+        }
+        dst[i] = Math.max(-1, Math.min(1, dst[i] + src[bgIdx] * bgVol * env));
       }
     }
   }

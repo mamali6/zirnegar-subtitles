@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Check,
   Copy,
   Download,
@@ -8,12 +11,17 @@ import {
   FileText,
   Film,
   Hash,
+  ImageDown,
+  Italic,
   Languages,
+  Music,
   Palette,
   Scissors,
   Sparkles,
   StopCircle,
+  Strikethrough,
   Trash2,
+  Underline,
   Upload,
   Video,
   Volume2,
@@ -25,6 +33,7 @@ import {
   BUILTIN_FONTS,
   type CanvasFitMode,
   type CaptionSfxChoice,
+  COLOR_PALETTE_SWATCHES,
   DISPLAY_MODE_OPTIONS,
   type DownloadProgress,
   type PresetCategory,
@@ -34,6 +43,7 @@ import {
   type SubtitleCue,
   type SubtitleProject,
   type SubtitleStyleConfig,
+  type SubtitleTextAlign,
   type TopLabelStyle,
 } from '../types';
 import { CAPTION_SFX_OPTIONS, playCaptionSfxPreview } from '../utils/audioFx';
@@ -50,6 +60,7 @@ import {
   type HardsubBitrate,
   type HardsubEngineMode,
   isWebCodecsMp4Supported,
+  renderCueToTransparentPng,
 } from '../subtitles/hardsub';
 import { normalizeTranslateLang, TRANSLATE_LANGS } from '../translate/languages';
 import { loadGlossary } from '../translate/glossary';
@@ -64,6 +75,7 @@ interface StyleAndExportPanelProps {
   project: SubtitleProject;
   mediaBlob: Blob | null;
   currentTime: number;
+  selectedCueId?: number | null;
   aspectRatio: AspectRatioMode;
   canvasFitMode: CanvasFitMode;
   trimStartSec: number;
@@ -81,6 +93,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   project,
   mediaBlob,
   currentTime,
+  selectedCueId,
   aspectRatio,
   canvasFitMode,
   trimStartSec,
@@ -115,7 +128,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   const [savedTemplates, setSavedTemplates] = useState<SavedStyleTemplate[]>(() => loadSavedStyles());
   const [newTemplateName, setNewTemplateName] = useState('');
   const [customCaptionText, setCustomCaptionText] = useState('');
+  const [bgMusicFile, setBgMusicFile] = useState<File | null>(null);
+  const [bgMusicVolume, setBgMusicVolume] = useState(0.18);
   const fontInputRef = useRef<HTMLInputElement | null>(null);
+  const bgMusicInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const preparedPost = useMemo(
@@ -244,6 +260,8 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         engineMode,
         trimStartSec,
         trimEndSec: trimEndSec > 0 ? trimEndSec : undefined,
+        bgMusicBlob: bgMusicFile,
+        bgMusicVolume,
         signal: ac.signal,
         onProgress: (ratio, _cur, _tot, eng) => {
           setBurnStage(
@@ -359,7 +377,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             <h3>{tr('استایل‌های آماده (سبک کپشنو — پیش‌نمایش زنده روی ویدیو)', 'Visual Presets (Live Preview on Video)')}</h3>
           </div>
 
-          {/* Captiono-style Category Tabs */}
+          {/* Captiono + Capzy Category Tabs */}
           <div className="preset-cat-tabs">
             {(
               [
@@ -367,6 +385,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 ['popular', tr('محبوب', 'Popular')],
                 ['dynamic', tr('پویا ✨', 'Dynamic ✨')],
                 ['glass', tr('شیشه‌ای', 'Glass')],
+                ['frames', tr('قاب خلاقانه 🎨', 'Frames 🎨')],
                 ['labels', tr('برچسب خاص', 'Labels')],
                 ['saved', tr(`ذخیره‌شده (${savedTemplates.length})`, `Saved (${savedTemplates.length})`)],
               ] as Array<[PresetCategory | 'saved', string]>
@@ -474,11 +493,24 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                           <span>فقط با یک ضربه</span>
                         )}
                       </div>
-                      <strong className="preset-visual-name">{p.label}</strong>
+                      <strong className="preset-visual-name">{isEn ? pid.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : p.label}</strong>
                     </button>
                   );
                 })}
             </div>
+          )}
+
+          {style.preset === 'whatsapp-notif' && (
+            <label className="field" style={{ marginTop: 10 }}>
+              <span>{tr('نام فرستنده در کارت نوتیفیکیشن واتساپ', 'Sender Name on WhatsApp Notification')}</span>
+              <input
+                type="text"
+                dir="auto"
+                placeholder="WhatsApp"
+                value={style.notifSender || ''}
+                onChange={(e) => onUpdateStyle({ notifSender: e.target.value })}
+              />
+            </label>
           )}
         </div>
 
@@ -728,6 +760,90 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               onChange={(e) => onUpdateStyle({ yPositionPct: Number(e.target.value) })}
             />
           </label>
+
+          {/* Capzy-style Alignment + Rich Text (Italic/Underline/Strikethrough) + Rotation */}
+          <div className="align-rich-bar">
+            <div className="seg-group" title={tr('تراز متن زیرنویس', 'Text Alignment')}>
+              {(['right', 'center', 'left'] as SubtitleTextAlign[]).map((al) => (
+                <button
+                  key={al}
+                  type="button"
+                  className={(style.textAlign || 'center') === al ? 'active' : ''}
+                  onClick={() => onUpdateStyle({ textAlign: al })}
+                >
+                  {al === 'right' ? <AlignRight size={14} /> : al === 'center' ? <AlignCenter size={14} /> : <AlignLeft size={14} />}
+                </button>
+              ))}
+            </div>
+
+            <div className="seg-group" title={tr('فرمت‌دهی متن', 'Rich Text Style')}>
+              <button
+                type="button"
+                className={style.italic ? 'active' : ''}
+                onClick={() => onUpdateStyle({ italic: !style.italic })}
+                title={tr('کج (Italic)', 'Italic')}
+              >
+                <Italic size={14} />
+              </button>
+              <button
+                type="button"
+                className={style.underline ? 'active' : ''}
+                onClick={() => onUpdateStyle({ underline: !style.underline })}
+                title={tr('زیرخط (Underline)', 'Underline')}
+              >
+                <Underline size={14} />
+              </button>
+              <button
+                type="button"
+                className={style.strikethrough ? 'active' : ''}
+                onClick={() => onUpdateStyle({ strikethrough: !style.strikethrough })}
+                title={tr('خط‌خورده (Strikethrough)', 'Strikethrough')}
+              >
+                <Strikethrough size={14} />
+              </button>
+            </div>
+          </div>
+
+          <label className="range-field">
+            <div>
+              <span>{tr('چرخش زاویه زیرنویس (Rotation)', 'Text Rotation Angle')}</span>
+              <strong>{style.rotationDeg || 0}°</strong>
+            </div>
+            <input
+              type="range"
+              min={-15}
+              max={15}
+              step={1}
+              value={style.rotationDeg || 0}
+              onChange={(e) => onUpdateStyle({ rotationDeg: Number(e.target.value) })}
+            />
+          </label>
+
+          {/* 1-Click Trendy Color Palette Swatches */}
+          <div className="field">
+            <span>{tr('پالت رنگ‌های ترند (تک‌کلیک)', 'Trendy Color Palettes (1-Click)')}</span>
+            <div className="color-swatch-row">
+              {COLOR_PALETTE_SWATCHES.map((sw) => (
+                <button
+                  key={sw.id}
+                  type="button"
+                  className="palette-pill"
+                  onClick={() =>
+                    onUpdateStyle({
+                      textColor: sw.textColor,
+                      highlightColor: sw.highlightColor,
+                      outlineColor: sw.outlineColor,
+                    })
+                  }
+                  title={isEn ? sw.labelEn : sw.labelFa}
+                >
+                  <span className="pal-dot" style={{ background: sw.textColor, borderColor: sw.outlineColor }} />
+                  <span className="pal-dot" style={{ background: sw.highlightColor }} />
+                  <span>{isEn ? sw.labelEn : sw.labelFa}</span>
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="color-row">
             <label className="color-chip">
@@ -1087,6 +1203,56 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           )}
         </div>
 
+        {/* Capzy-style Offline Background Music Mixer */}
+        <div className="trim-box">
+          <div className="progress-meta">
+            <span>
+              <Music size={13} style={{ verticalAlign: 'middle' }} />{' '}
+              {tr('موزیک پس‌زمینه ویدیو (اختیاری — میکس آفلاین در MP4):', 'Background Music Track (Optional — Offline MP4 Mix):')}
+            </span>
+            {bgMusicFile && <strong style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>{bgMusicFile.name}</strong>}
+          </div>
+          <div className="btn-row wrap" style={{ marginTop: 6 }}>
+            <button type="button" className="pill-btn" disabled={burning} onClick={() => bgMusicInputRef.current?.click()}>
+              <Music size={13} />
+              {bgMusicFile ? tr('تعویض موزیک', 'Change Music') : tr('انتخاب آهنگ (MP3 / WAV / M4A)', 'Pick Music (MP3 / WAV / M4A)')}
+            </button>
+            {bgMusicFile && (
+              <button type="button" className="pill-btn warn-pill" disabled={burning} onClick={() => setBgMusicFile(null)}>
+                <Trash2 size={12} />
+                {tr('حذف موزیک', 'Remove')}
+              </button>
+            )}
+          </div>
+          {bgMusicFile && (
+            <label className="range-field" style={{ marginTop: 8 }}>
+              <div>
+                <span>{tr('صدای موزیک پس‌زمینه زیر گوینده', 'Background Music Volume')}</span>
+                <strong>{Math.round(bgMusicVolume * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={0.05}
+                max={0.65}
+                step={0.02}
+                value={bgMusicVolume}
+                onChange={(e) => setBgMusicVolume(Number(e.target.value))}
+              />
+            </label>
+          )}
+          <input
+            ref={bgMusicInputRef}
+            type="file"
+            accept="audio/*"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) setBgMusicFile(f);
+              e.target.value = '';
+            }}
+          />
+        </div>
+
         {burning && (
           <div className="progress-box">
             <div className="progress-meta">
@@ -1158,6 +1324,25 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             <FileText size={18} />
             <strong>{tr('متن زمان‌دار TXT', 'Timed Transcript TXT')}</strong>
             <span>{tr('متن کامل با برچسب ثانیه', 'Full transcript with timestamps')}</span>
+          </button>
+
+          <button
+            type="button"
+            className="export-tile"
+            onClick={async () => {
+              const cue =
+                project.cues.find((c) => c.id === selectedCueId) ||
+                project.cues.find((c) => currentTime >= c.start - 0.05 && currentTime <= c.end + 0.06) ||
+                project.cues[0];
+              if (!cue) return;
+              const blob = await renderCueToTransparentPng(cue, style);
+              await downloadBlobSmart(blob, `${safeBaseName}-sticker-${cue.id}.png`);
+              flashSaved(tr('استیکر PNG شفاف آماده شد! مستقیم روی استوری یا Canva قرار دهید.', 'Transparent PNG sticker saved!'));
+            }}
+          >
+            <ImageDown size={18} />
+            <strong>{tr('استیکر PNG شفاف', 'Transparent PNG Sticker')}</strong>
+            <span>{tr('برای استوری اینستاگرام، Canva و اینشات', 'Ready for IG Stories, Canva & InShot')}</span>
           </button>
         </div>
 

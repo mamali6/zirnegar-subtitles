@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Film,
+  Move,
   Pause,
   Play,
   Repeat,
@@ -44,6 +45,7 @@ interface VideoStageProps {
   onUpdateCueTiming: (cueId: number, start: number, end: number) => void;
   onAttachVideo: (file: File) => void;
   onChangeDisplayMode: (mode: SubtitleDisplayMode) => void;
+  onDragSubtitlePosition?: (yPositionPct: number, xOffsetPct: number) => void;
   videoRef: React.RefObject<HTMLVideoElement | null>;
 }
 
@@ -69,6 +71,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   onUpdateCueTiming,
   onAttachVideo,
   onChangeDisplayMode,
+  onDragSubtitlePosition,
   videoRef,
 }) => {
   const { isEn, tr } = useI18n();
@@ -80,7 +83,14 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const [speed, setSpeed] = useState(1);
   const [loopCue, setLoopCue] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState(false);
+  const [dragMoveMode, setDragMoveMode] = useState(false);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+  const subDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origXOffset: number;
+    origYPct: number;
+  } | null>(null);
 
   // Dragging cue on timeline (move body or resize left/right handle)
   const dragStateRef = useRef<{
@@ -302,7 +312,53 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           </div>
         )}
 
-        <canvas ref={overlayCanvasRef} className="stage-subtitle-canvas" />
+        <canvas
+          ref={overlayCanvasRef}
+          className={`stage-subtitle-canvas ${dragMoveMode ? 'drag-move-active' : ''}`}
+          onPointerDown={(e) => {
+            if (!dragMoveMode || !onDragSubtitlePosition) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            subDragRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              origXOffset: style.xOffsetPct || 0,
+              origYPct: style.yPositionPct,
+            };
+          }}
+          onPointerMove={(e) => {
+            if (!dragMoveMode || !subDragRef.current || !onDragSubtitlePosition) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const dxPct = ((e.clientX - subDragRef.current.startX) / Math.max(1, rect.width)) * 100;
+            const dyPct = ((subDragRef.current.startY - e.clientY) / Math.max(1, rect.height)) * 100;
+            let nextX = Math.max(-35, Math.min(35, Math.round(subDragRef.current.origXOffset + dxPct)));
+            if (Math.abs(nextX) <= 3) nextX = 0; // magnetic snap to center!
+            const nextY = Math.max(3, Math.min(82, Math.round(subDragRef.current.origYPct + dyPct)));
+            onDragSubtitlePosition(nextY, nextX);
+          }}
+          onPointerUp={() => {
+            subDragRef.current = null;
+          }}
+          onPointerCancel={() => {
+            subDragRef.current = null;
+          }}
+        />
+
+        {dragMoveMode && (
+          <div className="drag-move-hint">
+            {tr('زیرنویس را با انگشت یا ماوس روی ویدیو بکشید', 'Drag directly on video to position subtitle')}
+            {(style.xOffsetPct || 0) !== 0 && onDragSubtitlePosition && (
+              <button
+                type="button"
+                className="micro-btn"
+                style={{ marginInlineStart: 8, background: '#fff', color: '#0f172a' }}
+                onClick={() => onDragSubtitlePosition(style.yPositionPct, 0)}
+              >
+                {tr('وسط‌چین', 'Center')}
+              </button>
+            )}
+          </div>
+        )}
 
         {showSafeZone && (
           <div className="reels-safezone-overlay" aria-hidden="true">
@@ -371,6 +427,15 @@ export const VideoStage: React.FC<VideoStageProps> = ({
         <div className="transport-group">
           <button type="button" className="pill-btn" onClick={cycleSpeed} title={tr('سرعت پخش', 'Playback Speed')}>
             {speed}×
+          </button>
+          <button
+            type="button"
+            className={`pill-btn ${dragMoveMode ? 'active' : ''}`}
+            onClick={() => setDragMoveMode((v) => !v)}
+            title={tr('جابه‌جایی مستقیم زیرنویس روی صفحه ویدیو', 'Drag subtitle directly on video')}
+          >
+            <Move size={13} />
+            {tr('جابه‌جایی متن', 'Move Text')}
           </button>
           <button
             type="button"

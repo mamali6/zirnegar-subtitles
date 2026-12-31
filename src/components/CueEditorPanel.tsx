@@ -5,21 +5,30 @@ import {
   CheckSquare,
   Clock,
   Combine,
+  CornerDownLeft,
   Eraser,
+  Eye,
+  EyeOff,
+  ImageDown,
   Languages,
   Plus,
   Redo2,
   Replace,
   Scissors,
   Search,
+  Smile,
   Sparkles,
   Square,
+  Star,
   Trash2,
   Undo2,
   UserRound,
   Wand2,
 } from 'lucide-react';
-import { SPEAKER_COLORS, type SubtitleCue, type TranscriptWord } from '../types';
+import { SPEAKER_COLORS, type SubtitleCue, type SubtitleStyleConfig, type TranscriptWord } from '../types';
+import { autoAddEmojisToCues, clearAllEmojisFromCues, QUICK_EMOJIS } from '../utils/autoEmoji';
+import { renderCueToTransparentPng } from '../subtitles/hardsub';
+import { downloadBlobSmart } from '../utils/fileDownload';
 import {
   analyzeCueQuality,
   buildSubtitleCues,
@@ -42,6 +51,7 @@ import { useI18n } from '../i18n';
 
 interface CueEditorPanelProps {
   cues: SubtitleCue[];
+  style?: SubtitleStyleConfig;
   words?: TranscriptWord[];
   durationSec: number;
   currentTime: number;
@@ -59,6 +69,7 @@ interface CueEditorPanelProps {
 
 export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
   cues,
+  style,
   words,
   durationSec,
   currentTime,
@@ -85,6 +96,8 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
   const [statusNotice, setStatusNotice] = useState('');
   const [groupMode, setGroupMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [emojiPickerCueId, setEmojiPickerCueId] = useState<number | null>(null);
+  const [starPickerCueId, setStarPickerCueId] = useState<number | null>(null);
 
   const toggleSelectId = (id: number) => {
     setSelectedIds((prev) => {
@@ -187,7 +200,42 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
   const handleStripPunctuation = () => {
     const cleaned = stripSubtitlePunctuation(cues);
     onChangeCues(cleaned, 'حذف علائم نگارشی');
-    flashNotice('علائم نگارشی اضافه (. ، ؟ ! « ») از تمام زیرنویس‌ها حذف شد.');
+    flashNotice(tr('علائم نگارشی اضافه (. ، ؟ ! « ») از تمام زیرنویس‌ها حذف شد.', 'Removed extra punctuation from all cues.'));
+  };
+
+  const handleAutoEmoji = () => {
+    const hasAny = cues.some((c) => c.emoji);
+    if (hasAny) {
+      onChangeCues(clearAllEmojisFromCues(cues), 'حذف ایموجی‌ها');
+      flashNotice(tr('ایموجی‌های خودکار پاک شدند.', 'Cleared all cue emojis.'));
+      return;
+    }
+    const { cues: next, addedCount } = autoAddEmojisToCues(cues);
+    onChangeCues(next, 'ایموجی خودکار');
+    flashNotice(tr(`${addedCount} ایموجی هوشمند متناسب با متن اضافه شد!`, `Added ${addedCount} smart emojis!`));
+  };
+
+  const handleToggleLineBreak = (index: number) => {
+    const cur = cues[index];
+    if (cur.text.includes('\n')) {
+      updateCueField(index, { text: cur.text.replace(/\s*\n+\s*/g, ' ') });
+    } else {
+      const wordsArr = cur.text.trim().split(/\s+/);
+      if (wordsArr.length < 2) return;
+      const mid = Math.ceil(wordsArr.length / 2);
+      updateCueField(index, { text: `${wordsArr.slice(0, mid).join(' ')}\n${wordsArr.slice(mid).join(' ')}` });
+    }
+  };
+
+  const handleExportCueSticker = async (cue: SubtitleCue) => {
+    if (!style) return;
+    try {
+      const blob = await renderCueToTransparentPng(cue, style);
+      await downloadBlobSmart(blob, `zirnegar-sticker-${cue.id}.png`);
+      flashNotice(tr('استیکر PNG شفاف آماده و دانلود شد! (مناسب استوری و Canva)', 'Transparent PNG sticker downloaded!'));
+    } catch {
+      flashNotice(tr('خطا در ساخت تصویر PNG', 'PNG export failed'));
+    }
   };
 
   const handleGroupDelete = () => {
@@ -298,6 +346,16 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
           >
             <Eraser size={13} />
             {tr('حذف علائم نگارشی', 'No Punctuation')}
+          </button>
+
+          <button
+            type="button"
+            className={`pill-btn ${cues.some((c) => c.emoji) ? 'active' : ''}`}
+            onClick={handleAutoEmoji}
+            title={tr('افزودن خودکار ایموجی متناسب با هر جمله (یا پاکسازی)', 'Auto-add smart emojis to cues (or clear)')}
+          >
+            <Smile size={13} />
+            {cues.some((c) => c.emoji) ? tr('پاک کردن ایموجی‌ها', 'Clear Emojis') : tr('ایموجی خودکار', 'Auto Emoji')}
           </button>
 
           <button
@@ -514,7 +572,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
             return (
               <div
                 key={`${cue.id}-${index}`}
-                className={`cue-card ${isActive ? 'playing-now' : ''} ${isSelected ? 'selected' : ''} ${isChecked ? 'group-checked' : ''}`}
+                className={`cue-card ${isActive ? 'playing-now' : ''} ${isSelected ? 'selected' : ''} ${isChecked ? 'group-checked' : ''} ${cue.hidden ? 'cue-hidden' : ''}`}
                 onClick={() => (groupMode ? toggleSelectId(cue.id) : onSelectCue(cue.id))}
               >
                 <div className="cue-card-head">
@@ -665,6 +723,70 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                   </button>
                   <button
                     type="button"
+                    className={`micro-action ${cue.emoji ? 'active-chip' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setEmojiPickerCueId((prev) => (prev === cue.id ? null : cue.id));
+                      setStarPickerCueId(null);
+                    }}
+                    title={tr('افزودن یا تغییر ایموجی این خط', 'Pick emoji for this cue')}
+                  >
+                    <Smile size={12} />
+                    {cue.emoji || tr('ایموجی', 'Emoji')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`micro-action ${cue.highlightWord ? 'active-chip' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setStarPickerCueId((prev) => (prev === cue.id ? null : cue.id));
+                      setEmojiPickerCueId(null);
+                    }}
+                    title={tr('تاکید و رنگی کردن یک کلمه خاص در این خط', 'Emphasize & highlight a specific word')}
+                  >
+                    <Star size={12} />
+                    {cue.highlightWord ? cue.highlightWord : tr('تاکید کلمه', 'Star Word')}
+                  </button>
+                  <button
+                    type="button"
+                    className="micro-action"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleLineBreak(index);
+                    }}
+                    title={tr('شکستن به ۲ خط یا یک‌خطی کردن', 'Toggle 2-line break')}
+                  >
+                    <CornerDownLeft size={12} />
+                    {tr('۲ خط', 'Break')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`micro-action ${cue.hidden ? 'active-chip' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateCueField(index, { hidden: !cue.hidden });
+                    }}
+                    title={tr('مخفی کردن موقت روی ویدیو بدون حذف از فایل', 'Hide cue on video without deleting')}
+                  >
+                    {cue.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+                    {cue.hidden ? tr('مخفی', 'Hidden') : tr('نمایش', 'Visible')}
+                  </button>
+                  {style && (
+                    <button
+                      type="button"
+                      className="micro-action"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleExportCueSticker(cue);
+                      }}
+                      title={tr('خروجی استیکر PNG شفاف برای استوری و Canva', 'Export transparent PNG sticker for Stories/Canva')}
+                    >
+                      <ImageDown size={12} />
+                      PNG
+                    </button>
+                  )}
+                  <button
+                    type="button"
                     className="micro-action"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -702,6 +824,63 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                     <Trash2 size={12} />
                   </button>
                 </div>
+
+                {emojiPickerCueId === cue.id && (
+                  <div className="inline-picker-strip" onClick={(e) => e.stopPropagation()}>
+                    {QUICK_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        className={`emoji-pick-btn ${cue.emoji === em ? 'active' : ''}`}
+                        onClick={() => {
+                          updateCueField(index, { emoji: cue.emoji === em ? undefined : em });
+                          setEmojiPickerCueId(null);
+                        }}
+                      >
+                        {em}
+                      </button>
+                    ))}
+                    {cue.emoji && (
+                      <button
+                        type="button"
+                        className="micro-btn"
+                        onClick={() => {
+                          updateCueField(index, { emoji: undefined });
+                          setEmojiPickerCueId(null);
+                        }}
+                      >
+                        {tr('حذف', 'Clear')}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {starPickerCueId === cue.id && (
+                  <div className="inline-picker-strip" onClick={(e) => e.stopPropagation()}>
+                    <span className="mini-label">{tr('کلمه کلیدی را لمس کنید:', 'Tap keyword to emphasize:')}</span>
+                    {cue.text
+                      .replace(/\n+/g, ' ')
+                      .trim()
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .map((wd, wi) => {
+                        const active = cue.highlightWord?.toLowerCase() === wd.toLowerCase();
+                        return (
+                          <button
+                            key={`${wd}-${wi}`}
+                            type="button"
+                            className={`pill-btn ${active ? 'active' : ''}`}
+                            onClick={() => {
+                              updateCueField(index, { highlightWord: active ? undefined : wd });
+                              setStarPickerCueId(null);
+                            }}
+                          >
+                            {wd}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
               </div>
             );
           })

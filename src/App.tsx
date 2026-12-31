@@ -822,6 +822,16 @@ export default function App() {
                       },
                     });
                   }}
+                  onDragSubtitlePosition={(yPositionPct, xOffsetPct) => {
+                    persistProject({
+                      ...activeProject,
+                      style: {
+                        ...activeProject.style,
+                        yPositionPct,
+                        xOffsetPct,
+                      },
+                    });
+                  }}
                   videoRef={videoRef}
                 />
               </div>
@@ -865,6 +875,7 @@ export default function App() {
                 {studioTab === 'cues' && (
                   <CueEditorPanel
                     cues={activeProject.cues}
+                    style={activeProject.style}
                     words={activeProject.words}
                     durationSec={activeProject.durationSec}
                     currentTime={currentTime}
@@ -926,6 +937,7 @@ export default function App() {
                     project={activeProject}
                     mediaBlob={mediaBlob}
                     currentTime={currentTime}
+                    selectedCueId={selectedCueId}
                     aspectRatio={aspectRatio}
                     canvasFitMode={canvasFitMode}
                     trimStartSec={trimStartSec}

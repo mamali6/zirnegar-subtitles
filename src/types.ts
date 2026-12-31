@@ -20,6 +20,16 @@ export interface SubtitleCue {
   customColor?: string;
   /** Optional per-cue vertical override (e.g. move to top to avoid lower-third text) */
   customYPos?: 'top' | 'bottom';
+  /** Capzy-style per-cue hide toggle (keeps cue in SRT, hides in video) */
+  hidden?: boolean;
+  /** Capzy-style smart or manual emoji badge rendered with this cue */
+  emoji?: string;
+  /** Capzy-style emphasized / starred keyword inside this cue */
+  highlightWord?: string;
+  /** Optional per-cue rich text toggles */
+  italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
 }
 
 export const SPEAKER_COLORS: Record<'1' | '2' | '3', { label: string; color: string }> = {
@@ -57,6 +67,12 @@ export type StylePresetId =
   | 'gradient-pill'
   | 'gold-label'
   | 'notebook-paper'
+  | 'whatsapp-notif'
+  | 'iphone-notes'
+  | 'sticky-tape'
+  | 'sticky-pins'
+  | 'quote-bubble-yellow'
+  | 'quote-bubble-teal'
   | 'viral-duo'
   | 'box'
   | 'cinema'
@@ -65,7 +81,29 @@ export type StylePresetId =
   | 'bilingual'
   | 'minimal';
 
-export type PresetCategory = 'all' | 'popular' | 'dynamic' | 'glass' | 'labels';
+export type PresetCategory = 'all' | 'popular' | 'dynamic' | 'glass' | 'frames' | 'labels';
+
+export type SubtitleTextAlign = 'right' | 'center' | 'left';
+
+export interface ColorPaletteSwatch {
+  id: string;
+  labelFa: string;
+  labelEn: string;
+  textColor: string;
+  highlightColor: string;
+  outlineColor: string;
+}
+
+export const COLOR_PALETTE_SWATCHES: ColorPaletteSwatch[] = [
+  { id: 'classic-gold', labelFa: 'سفید و زرد', labelEn: 'White & Gold', textColor: '#ffffff', highlightColor: '#facc15', outlineColor: '#000000' },
+  { id: 'viral-purple', labelFa: 'سفید و بنفش', labelEn: 'Viral Purple', textColor: '#ffffff', highlightColor: '#7c3aed', outlineColor: '#000000' },
+  { id: 'neon-mint', labelFa: 'نعنایی نئون', labelEn: 'Neon Mint', textColor: '#ffffff', highlightColor: '#22c55e', outlineColor: '#052e16' },
+  { id: 'hot-pink', labelFa: 'صورتی ریلز', labelEn: 'Hot Pink', textColor: '#ffffff', highlightColor: '#ec4899', outlineColor: '#1f0714' },
+  { id: 'sky-cyan', labelFa: 'آبی فیروزه‌ای', labelEn: 'Sky Cyan', textColor: '#ffffff', highlightColor: '#38bdf8', outlineColor: '#0c1929' },
+  { id: 'fire-orange', labelFa: 'نارنجی آتشین', labelEn: 'Fire Orange', textColor: '#fef08a', highlightColor: '#f97316', outlineColor: '#1c0a00' },
+  { id: 'crimson-red', labelFa: 'قرمز هشدار', labelEn: 'Crimson Pop', textColor: '#ffffff', highlightColor: '#ef4444', outlineColor: '#180404' },
+  { id: 'ink-paper', labelFa: 'مشکی کلاسیک', labelEn: 'Ink Dark', textColor: '#0f172a', highlightColor: '#2563eb', outlineColor: '#ffffff' },
+];
 
 export type SubtitleDisplayMode = 'full' | 'chunks' | 'word-by-word' | 'progressive' | 'karaoke' | 'scroll-lines';
 export type SubtitleAnimation = 'none' | 'fade' | 'pop' | 'slide';
@@ -137,6 +175,15 @@ export interface SubtitleStyleConfig {
   captionSfx?: CaptionSfxChoice;
   sfxVolume?: number; // 0.1 to 0.8
   voiceDenoise?: boolean;
+  /** Capzy-style Text Align, Horizontal Drag Offset, Rotation & Rich Text Toggles */
+  textAlign?: SubtitleTextAlign;
+  xOffsetPct?: number; // -35 to +35 (0 = centered)
+  rotationDeg?: number; // -15 to +15
+  italic?: boolean;
+  underline?: boolean;
+  strikethrough?: boolean;
+  /** Optional custom sender name for WhatsApp Notification frame */
+  notifSender?: string;
 }
 
 export interface SubtitleProject {
@@ -590,6 +637,148 @@ export const STYLE_PRESETS: Record<StylePresetId, StylePresetMeta> = {
       shadowBlur: 14,
       boxEnabled: false,
       yPositionPct: 8,
+      karaokeHighlight: false,
+    },
+  },
+  // ── Capzy-Inspired Creative Vector Frame Cards ──
+  'whatsapp-notif': {
+    label: 'نوتیفیکیشن واتساپ',
+    category: 'frames',
+    badge: 'جدید',
+    desc: 'کارت پیام واتساپ با آواتار، نام فرستنده و زمان الآن — عالی برای ریلز داستانی',
+    patch: {
+      preset: 'whatsapp-notif',
+      displayMode: 'full',
+      animation: 'slide',
+      fontSizePct: 4.2,
+      fontWeight: 700,
+      textColor: '#111827',
+      highlightColor: '#16a34a',
+      outlineWidth: 0,
+      shadowBlur: 0,
+      boxEnabled: true,
+      boxColor: '#f3f4f6',
+      boxOpacity: 0.96,
+      boxRadius: 24,
+      yPositionPct: 16,
+      karaokeHighlight: false,
+    },
+  },
+  'iphone-notes': {
+    label: 'یادداشت آیفون (Notes)',
+    category: 'frames',
+    badge: 'جدید',
+    desc: 'کارت یادداشت آیفون با هدر طلایی All iCloud و ظاهر تمیز مینیمال',
+    patch: {
+      preset: 'iphone-notes',
+      displayMode: 'full',
+      animation: 'fade',
+      fontSizePct: 4.3,
+      fontWeight: 700,
+      textColor: '#18181b',
+      highlightColor: '#ca8a04',
+      outlineWidth: 0,
+      shadowBlur: 0,
+      boxEnabled: true,
+      boxColor: '#ffffff',
+      boxOpacity: 0.97,
+      boxRadius: 18,
+      yPositionPct: 16,
+      karaokeHighlight: false,
+    },
+  },
+  'sticky-tape': {
+    label: 'برگه یادداشت چسبی',
+    category: 'frames',
+    badge: 'جدید',
+    desc: 'کاغذ کرم با نوار چسب رنگی بالا و گوشه تاشده — محبوب آموزش و نکات کوتاه',
+    patch: {
+      preset: 'sticky-tape',
+      displayMode: 'full',
+      animation: 'pop',
+      fontSizePct: 4.4,
+      fontWeight: 800,
+      textColor: '#1e1b18',
+      highlightColor: '#b95858',
+      outlineWidth: 0,
+      shadowBlur: 0,
+      boxEnabled: true,
+      boxColor: '#faf6f0',
+      boxOpacity: 0.98,
+      boxRadius: 8,
+      yPositionPct: 17,
+      karaokeHighlight: false,
+    },
+  },
+  'sticky-pins': {
+    label: 'برگه پونزی پاره‌شده',
+    category: 'frames',
+    badge: 'جدید',
+    desc: 'یادداشت سفید پونزشده با لبه پاره‌شده فانتزی در پایین',
+    patch: {
+      preset: 'sticky-pins',
+      displayMode: 'full',
+      animation: 'pop',
+      fontSizePct: 4.4,
+      fontWeight: 800,
+      textColor: '#0f172a',
+      highlightColor: '#f59e0b',
+      outlineWidth: 0,
+      shadowBlur: 0,
+      boxEnabled: true,
+      boxColor: '#ffffff',
+      boxOpacity: 0.98,
+      boxRadius: 6,
+      yPositionPct: 17,
+      karaokeHighlight: false,
+    },
+  },
+  'quote-bubble-yellow': {
+    label: 'حباب نقل‌قول زرد',
+    category: 'frames',
+    badge: 'جدید',
+    desc: 'حباب مکالمه زرد درخشان با گیومه‌های بزرگ و فلش پایین',
+    patch: {
+      preset: 'quote-bubble-yellow',
+      displayMode: 'chunks',
+      chunkWordCount: 4,
+      animation: 'pop',
+      fontSizePct: 4.5,
+      fontWeight: 800,
+      textColor: '#111827',
+      highlightColor: '#facc15',
+      outlineWidth: 0,
+      shadowBlur: 0,
+      boxEnabled: true,
+      boxColor: '#facc15',
+      boxOpacity: 0.98,
+      boxRadius: 18,
+      yPositionPct: 17,
+      karaokeHighlight: false,
+    },
+  },
+  'quote-bubble-teal': {
+    label: 'حباب مکالمه فیروزه‌ای',
+    category: 'frames',
+    badge: 'جدید',
+    desc: 'حباب کارتونی فیروزه‌ای با حاشیه دست‌کشیده و گیومه',
+    patch: {
+      preset: 'quote-bubble-teal',
+      displayMode: 'chunks',
+      chunkWordCount: 4,
+      animation: 'pop',
+      fontSizePct: 4.5,
+      fontWeight: 800,
+      textColor: '#ffffff',
+      highlightColor: '#0d9488',
+      outlineWidth: 2,
+      outlineColor: '#042f2e',
+      shadowBlur: 4,
+      boxEnabled: true,
+      boxColor: '#0d9488',
+      boxOpacity: 0.97,
+      boxRadius: 28,
+      yPositionPct: 17,
       karaokeHighlight: false,
     },
   },
