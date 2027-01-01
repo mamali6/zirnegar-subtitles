@@ -69,55 +69,59 @@
   font-display: swap;
 }
 
-/* Exact Avanegar Light-First Design System */
+/* Zirnegar v3.0 — Pro Dark-First Creator Studio Design System (CapCut / Captions.ai inspired) */
 :root {
-  --bg: #f4f6fa;
+  --bg: #f6f7fb;
   --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --surface-hover: #f1f5f9;
-  --text: #0f172a;
-  --text-secondary: #475569;
-  --muted: #64748b;
-  --border: #e2e8f0;
-  --accent: #2563eb;
-  --accent-soft: rgba(37, 99, 235, 0.1);
-  --accent-hover: #1d4ed8;
-  --danger: #dc2626;
-  --danger-soft: rgba(220, 38, 38, 0.1);
-  --success: #059669;
-  --success-soft: rgba(5, 150, 105, 0.1);
+  --surface-2: #f1f3f9;
+  --surface-hover: #e8ecf5;
+  --text: #0f111a;
+  --text-secondary: #43495c;
+  --muted: #687086;
+  --border: #e3e6f0;
+  --accent: #7c3aed;
+  --accent-2: #6366f1;
+  --accent-gold: #eab308;
+  --accent-soft: rgba(124, 58, 237, 0.11);
+  --accent-hover: #6d28d9;
+  --danger: #e11d48;
+  --danger-soft: rgba(225, 29, 72, 0.1);
+  --success: #10b981;
+  --success-soft: rgba(16, 185, 129, 0.12);
   --warn: #d97706;
-  --warn-soft: rgba(217, 119, 6, 0.12);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-  --shadow-lg: 0 20px 48px rgba(15, 23, 42, 0.16);
-  --radius: 14px;
+  --warn-soft: rgba(217, 119, 6, 0.13);
+  --shadow-sm: 0 1px 3px rgba(15, 17, 26, 0.05);
+  --shadow-md: 0 10px 28px rgba(15, 17, 26, 0.08);
+  --shadow-lg: 0 22px 54px rgba(15, 17, 26, 0.16);
+  --radius: 16px;
   --radius-sm: 10px;
   color-scheme: light;
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0b101b;
-  --surface: #131b2c;
-  --surface-2: #192338;
-  --surface-hover: #212d46;
-  --text: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --muted: #94a3b8;
-  --border: #25324a;
-  --accent: #3b82f6;
-  --accent-soft: rgba(59, 130, 246, 0.16);
-  --accent-hover: #60a5fa;
-  --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  --bg: #09090d;
+  --surface: #12131a;
+  --surface-2: #181a24;
+  --surface-hover: #212432;
+  --text: #f5f7ff;
+  --text-secondary: #c7cde0;
+  --muted: #8a92aa;
+  --border: rgba(255, 255, 255, 0.085);
+  --accent: #8b5cf6;
+  --accent-2: #6366f1;
+  --accent-gold: #facc15;
+  --accent-soft: rgba(139, 92, 246, 0.17);
+  --accent-hover: #a78bfa;
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.15);
   --success: #34d399;
   --success-soft: rgba(52, 211, 153, 0.14);
-  --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.16);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --warn: #facc15;
+  --warn-soft: rgba(250, 204, 21, 0.15);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.65);
 }
 
 * {
@@ -224,12 +228,12 @@ button:disabled {
 .brand-logo {
   width: 42px;
   height: 42px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  border-radius: 13px;
+  background: linear-gradient(135deg, #8b5cf6, #6366f1 55%, #ec4899);
   color: #fff;
   display: grid;
   place-items: center;
-  box-shadow: 0 6px 18px rgba(37, 99, 235, 0.28);
+  box-shadow: 0 8px 22px rgba(139, 92, 246, 0.36);
   flex-shrink: 0;
 }
 
@@ -560,15 +564,17 @@ button:disabled {
 
 .btn-record,
 .btn-accent {
-  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
   color: #fff;
   padding: 11px 18px;
   border-radius: 12px;
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24);
+  font-weight: 700;
+  box-shadow: 0 8px 22px rgba(124, 58, 237, 0.32);
 }
 .btn-record:hover:not(:disabled),
 .btn-accent:hover:not(:disabled) {
-  filter: brightness(1.05);
+  filter: brightness(1.08);
+  box-shadow: 0 10px 26px rgba(139, 92, 246, 0.42);
 }
 
 .btn-secondary {
@@ -3095,4 +3101,205 @@ button:disabled {
 .cue-card.cue-cut .cue-textarea {
   text-decoration: line-through;
   color: var(--danger);
+}
+
+/* ═══ Zirnegar v3.0 Studio UI Polish: Sub-Tabs, Sticky Mobile Preview, Glass Chrome & Quick Cards ═══ */
+[data-theme='dark'] .studio-card,
+[data-theme='dark'] .video-stage-card,
+[data-theme='dark'] .studio-inspector-col,
+[data-theme='dark'] .studio-project-bar {
+  background: linear-gradient(180deg, rgba(24, 26, 36, 0.94), rgba(16, 17, 24, 0.98));
+  border-color: rgba(255, 255, 255, 0.085);
+}
+
+[data-theme='dark'] .mobile-header,
+[data-theme='dark'] .bottom-nav {
+  background: rgba(12, 13, 19, 0.86);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme='dark'] .mobile-brand-dot {
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+}
+
+/* Sleek 4-Pill Sub-Navigation inside Style & Export Tabs (Zero Scroll Fatigue!) */
+.subtab-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 8;
+}
+
+.subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  font-size: 11.8px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.16s ease;
+}
+
+.subtab-btn:hover {
+  color: var(--text);
+}
+
+.subtab-btn.active {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(99, 102, 241, 0.16));
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(139, 92, 246, 0.35);
+}
+
+[data-theme='dark'] .subtab-btn.active {
+  color: #e9d5ff;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.32), rgba(99, 102, 241, 0.24));
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.45);
+}
+
+@media (max-width: 440px) {
+  .subtab-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Decluttered Cue Cards: Clean Primary Bar + Expandable More Strip */
+.cue-more-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-top: 7px;
+  margin-top: 4px;
+  border-top: 1px dashed var(--border);
+  animation: fadeSlideIn 0.16s ease;
+}
+
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Modern Studio Home Quick-Action Tiles */
+.home-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.home-quick-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 15px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  text-align: start;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.home-quick-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: 0 10px 26px rgba(124, 58, 237, 0.16);
+}
+
+.home-quick-tile.hero-primary {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(99, 102, 241, 0.12));
+  border-color: rgba(139, 92, 246, 0.42);
+}
+
+.home-quick-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.home-quick-tile.hero-primary .home-quick-icon {
+  background: linear-gradient(135deg, #8b5cf6, #6366f1);
+  color: #ffffff;
+}
+
+.home-quick-tile strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.home-quick-tile span {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* Mobile & Tablet Sticky Video Preview (CapCut / Captions.ai style!) */
+.mobile-pin-btn {
+  display: none;
+}
+
+@media (max-width: 1040px) {
+  .mobile-pin-btn {
+    display: inline-flex;
+  }
+
+  .studio-stage-col.mobile-pinned {
+    position: sticky;
+    top: calc(58px + env(safe-area-inset-top, 0px));
+    z-index: 25;
+  }
+
+  .studio-stage-col.mobile-pinned .video-viewport {
+    max-height: 33dvh;
+    min-height: 175px;
+  }
+
+  .studio-stage-col.mobile-pinned .stage-video {
+    max-height: 33dvh;
+  }
+
+  .studio-stage-col.mobile-pinned .display-mode-strip,
+  .studio-stage-col.mobile-pinned .timeline-header-strip,
+  .studio-stage-col.mobile-pinned .timeline-track-wrap {
+    display: none;
+  }
+
+  .studio-stage-col.mobile-pinned .video-stage-card {
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    border-color: rgba(139, 92, 246, 0.35);
+  }
+}
+
+/* Enhanced Note / Project Cards in Dark Studio */
+.note-card {
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.note-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(139, 92, 246, 0.45);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
 }

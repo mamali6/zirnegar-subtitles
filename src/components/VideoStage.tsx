@@ -59,6 +59,8 @@ interface VideoStageProps {
   onAttachVideo: (file: File) => void;
   onChangeDisplayMode: (mode: SubtitleDisplayMode) => void;
   onDragSubtitlePosition?: (yPositionPct: number, xOffsetPct: number) => void;
+  mobilePinned?: boolean;
+  onToggleMobilePin?: () => void;
   videoRef: React.RefObject<HTMLVideoElement | null>;
 }
 
@@ -88,6 +90,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   onAttachVideo,
   onChangeDisplayMode,
   onDragSubtitlePosition,
+  mobilePinned = false,
+  onToggleMobilePin,
   videoRef,
 }) => {
   const { isEn, tr } = useI18n();
@@ -655,6 +659,16 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           >
             {tr('ناحیه امن ریلز', 'Reels Safe Zone')}
           </button>
+          {onToggleMobilePin && (
+            <button
+              type="button"
+              className={`pill-btn mobile-pin-btn ${mobilePinned ? 'active' : ''}`}
+              onClick={onToggleMobilePin}
+              title={tr('قفل کردن پیش‌نمایش ویدیو بالای صفحه هنگام ویرایش استایل', 'Pin compact video preview while editing')}
+            >
+              {mobilePinned ? tr('پین ویدیو ✓', 'Pinned ✓') : tr('پین بالای صفحه', 'Pin Top')}
+            </button>
+          )}
           <button
             type="button"
             className="icon-btn"

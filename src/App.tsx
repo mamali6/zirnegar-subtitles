@@ -122,8 +122,9 @@ export default function App() {
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('zirnegar-theme');
-    return saved === 'dark' ? 'dark' : 'light';
+    return saved === 'light' ? 'light' : 'dark';
   });
+  const [mobileVideoPinned, setMobileVideoPinned] = useState(true);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -984,7 +985,7 @@ export default function App() {
             </div>
 
             <div className="studio-workspace">
-              <div className="studio-stage-col">
+              <div className={`studio-stage-col ${mobileVideoPinned ? 'mobile-pinned' : ''}`}>
                 <VideoStage
                   projectId={activeProject.id}
                   projectTitle={activeProject.title}
@@ -1034,6 +1035,8 @@ export default function App() {
                       },
                     });
                   }}
+                  mobilePinned={mobileVideoPinned}
+                  onToggleMobilePin={() => setMobileVideoPinned((v) => !v)}
                   videoRef={videoRef}
                 />
               </div>

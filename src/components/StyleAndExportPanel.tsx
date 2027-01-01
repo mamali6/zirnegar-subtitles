@@ -151,6 +151,8 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   const [savedMsg, setSavedMsg] = useState('');
   const [customFonts, setCustomFonts] = useState<Array<{ id: string; family: string; fileName: string }>>([]);
   const [presetCat, setPresetCat] = useState<PresetCategory | 'saved'>('all');
+  const [styleSub, setStyleSub] = useState<'presets' | 'typo' | 'effects' | 'brand'>('presets');
+  const [exportSub, setExportSub] = useState<'video' | 'files' | 'viral'>('video');
   const [savedTemplates, setSavedTemplates] = useState<SavedStyleTemplate[]>(() => loadSavedStyles());
   const [defaultKitId, setDefaultKitIdState] = useState<string>(() => getDefaultBrandKitId());
   const [newTemplateName, setNewTemplateName] = useState('');
@@ -386,6 +388,30 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   if (mode === 'style') {
     return (
       <div className="panel-body">
+        <div className="subtab-bar" role="tablist">
+          {(
+            [
+              ['presets', tr('قالب‌ها', 'Presets')],
+              ['typo', tr('فونت و رنگ', 'Font & Color')],
+              ['effects', tr('ویدیو و صدا', 'Video & Audio')],
+              ['brand', tr('برند و پایان', 'Brand & Outro')],
+            ] as const
+          ).map(([id, lbl]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={styleSub === id}
+              className={`subtab-btn ${styleSub === id ? 'active' : ''}`}
+              onClick={() => setStyleSub(id)}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+
+        {styleSub === 'presets' && (
+          <>
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
@@ -721,8 +747,11 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </label>
           </div>
         </div>
+          </>
+        )}
 
         {/* Captiono-style Offline Audio FX: Caption SFX + Voice Denoise */}
+        {styleSub === 'effects' && (
         <div className="section-card">
           <div className="section-head compact">
             <Volume2 size={16} />
@@ -784,8 +813,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </label>
           )}
         </div>
+        )}
 
         {/* Captiono-style Top Pinned Hook Title Label */}
+        {styleSub === 'brand' && (
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
@@ -817,7 +848,9 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </label>
           </div>
         </div>
+        )}
 
+        {styleSub === 'typo' && (
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
@@ -1192,7 +1225,9 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </div>
           )}
         </div>
+        )}
 
+        {styleSub === 'brand' && (
         <div className="section-card">
           <div className="section-head compact">
             <Film size={16} />
@@ -1380,9 +1415,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </label>
           )}
         </div>
+        )}
 
         {/* Video Color Grading & Cinematic Looks */}
-        {project.isVideo && (
+        {styleSub === 'effects' && project.isVideo && (
           <div className="section-card">
             <div className="section-head compact">
               <Palette size={16} />
@@ -1448,7 +1484,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         )}
 
         {/* Blur Mask Over Old Hardsubs (ideal for translating foreign Reels!) */}
-        {project.isVideo && (
+        {styleSub === 'effects' && project.isVideo && (
           <div className="section-card">
             <div className="section-head compact">
               <Sparkles size={16} />
@@ -1525,6 +1561,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         )}
 
         {/* Animated Branded Outro CTA End-Card */}
+        {styleSub === 'brand' && (
         <div className="section-card">
           <div className="section-head compact">
             <Sparkles size={16} />
@@ -1577,9 +1614,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* Podcast / Audiogram Background Theme (for audio-only projects) */}
-        {!project.isVideo && (
+        {styleSub === 'effects' && !project.isVideo && (
           <div className="section-card highlight-card">
             <div className="section-head compact">
               <Music size={16} />
@@ -1649,6 +1687,28 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
   return (
     <div className="panel-body">
+      <div className="subtab-bar" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }} role="tablist">
+        {(
+          [
+            ['video', tr('ساخت ویدیو MP4', 'Render MP4')],
+            ['files', tr('فایل SRT و استیکر', 'SRT & Stickers')],
+            ['viral', tr('کلیپ وایرال و پست', 'Viral & Post')],
+          ] as const
+        ).map(([id, lbl]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={exportSub === id}
+            className={`subtab-btn ${exportSub === id ? 'active' : ''}`}
+            onClick={() => setExportSub(id)}
+          >
+            {lbl}
+          </button>
+        ))}
+      </div>
+
+      {exportSub === 'video' && (
       <div className="section-card highlight-card">
         <div className="section-head">
           <Video size={18} />
@@ -2114,8 +2174,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Subtitle File Exports */}
+      {exportSub === 'files' && (
       <div className="section-card">
         <div className="section-head compact">
           <Download size={16} />
@@ -2208,9 +2270,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Offline OpusClip-style Viral Clips Finder & YouTube Chapters */}
-      {(viralClips.length > 0 || ytChapters.length > 0) && (
+      {exportSub === 'viral' && (viralClips.length > 0 || ytChapters.length > 0) && (
         <div className="section-card">
           <div className="section-head compact">
             <Scissors size={16} />
@@ -2278,7 +2341,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
       )}
 
       {/* Captiono-style Offline Prepare Post (Reels/YouTube Caption + Hooks + Hashtags) */}
-      {project.cues.length > 0 && (
+      {exportSub === 'viral' && project.cues.length > 0 && (
         <div className="section-card prepare-post-box">
           <div className="section-head compact">
             <Hash size={16} />

@@ -12,6 +12,7 @@ import {
   EyeOff,
   ImageDown,
   Languages,
+  MoreHorizontal,
   Plus,
   Redo2,
   Replace,
@@ -110,6 +111,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [emojiPickerCueId, setEmojiPickerCueId] = useState<number | null>(null);
   const [starPickerCueId, setStarPickerCueId] = useState<number | null>(null);
+  const [expandedCueId, setExpandedCueId] = useState<number | null>(null);
   const [showDict, setShowDict] = useState(false);
   const [dictRules, setDictRules] = useState<DictionaryRule[]>(() => loadDictionaryRules());
   const [dictAutoApply, setDictAutoApply] = useState<boolean>(() => getAutoApplyDictionary());
@@ -846,38 +848,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                     title="ترجمه همین خط با TinyTranslate"
                   >
                     <Languages size={12} />
-                    {translatingCueId === cue.id ? tr('در حال ترجمه...', 'Translating...') : tr('ترجمه خط', 'Translate')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`micro-action ${cue.speaker && cue.speaker !== '1' ? 'active-chip' : ''}`}
-                    style={
-                      cue.speaker && cue.speaker !== '1'
-                        ? { borderColor: SPEAKER_COLORS[cue.speaker].color, color: SPEAKER_COLORS[cue.speaker].color }
-                        : undefined
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const nextSpk: SubtitleCue['speaker'] =
-                        !cue.speaker || cue.speaker === '1' ? '2' : cue.speaker === '2' ? '3' : '1';
-                      updateCueField(index, { speaker: nextSpk === '1' ? undefined : nextSpk });
-                    }}
-                    title={tr('تغییر گوینده و رنگ دیالوگ', 'Switch speaker color')}
-                  >
-                    <UserRound size={12} />
-                    {cue.speaker ? tr(SPEAKER_COLORS[cue.speaker].label, `Speaker ${cue.speaker}`) : tr('گوینده ۱', 'Speaker 1')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`micro-action ${cue.customYPos === 'top' ? 'active-chip' : ''}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateCueField(index, { customYPos: cue.customYPos === 'top' ? undefined : 'top' });
-                    }}
-                    title={tr('جابه‌جایی موقت همین خط به بالای ویدیو', 'Move this cue to top of video')}
-                  >
-                    <ArrowUpToLine size={12} />
-                    {cue.customYPos === 'top' ? tr('بالای صفحه ✓', 'Top ✓') : tr('بالا', 'Top')}
+                    {translatingCueId === cue.id ? tr('در حال ترجمه...', 'Translating...') : tr('ترجمه', 'Translate')}
                   </button>
                   <button
                     type="button"
@@ -903,31 +874,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                     title={tr('تاکید و رنگی کردن یک کلمه خاص در این خط', 'Emphasize & highlight a specific word')}
                   >
                     <Star size={12} />
-                    {cue.highlightWord ? cue.highlightWord : tr('تاکید کلمه', 'Star Word')}
-                  </button>
-                  <button
-                    type="button"
-                    className="micro-action"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleLineBreak(index);
-                    }}
-                    title={tr('شکستن به ۲ خط یا یک‌خطی کردن', 'Toggle 2-line break')}
-                  >
-                    <CornerDownLeft size={12} />
-                    {tr('۲ خط', 'Break')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`micro-action ${cue.hidden ? 'active-chip' : ''}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateCueField(index, { hidden: !cue.hidden });
-                    }}
-                    title={tr('مخفی کردن موقت روی ویدیو بدون حذف از فایل', 'Hide cue on video without deleting')}
-                  >
-                    {cue.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
-                    {cue.hidden ? tr('مخفی', 'Hidden') : tr('نمایش', 'Visible')}
+                    {cue.highlightWord ? cue.highlightWord : tr('تاکید', 'Star')}
                   </button>
                   <button
                     type="button"
@@ -939,61 +886,127 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                     title={tr('حذف این جمله/تپق از تصویر و صدای ویدیوی خروجی (سبک Descript)', 'Cut this sentence from exported video & audio (Descript-style)')}
                   >
                     <Scissors size={12} />
-                    {cue.cutFromVideo ? tr('قیچی از ویدیو ✓', 'Cut Scene ✓') : tr('قیچی ویدیو', 'Cut Scene')}
+                    {cue.cutFromVideo ? tr('قیچی ✓', 'Cut ✓') : tr('قیچی ویدیو', 'Cut')}
                   </button>
-                  {style && (
-                    <button
-                      type="button"
-                      className="micro-action"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleExportCueSticker(cue);
-                      }}
-                      title={tr('خروجی استیکر PNG شفاف برای استوری و Canva', 'Export transparent PNG sticker for Stories/Canva')}
-                    >
-                      <ImageDown size={12} />
-                      PNG
-                    </button>
-                  )}
                   <button
                     type="button"
-                    className="micro-action"
+                    className={`micro-action ${expandedCueId === cue.id ? 'active-chip' : ''}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onChangeCues(splitCue(cues, index), 'تقسیم خط');
+                      setExpandedCueId((prev) => (prev === cue.id ? null : cue.id));
                     }}
-                    title={tr('تقسیم به دو خط', 'Split cue into two')}
+                    title={tr('ابزارهای بیشتر (گوینده، بالا، ۲ خط، مخفی، PNG، تقسیم، حذف)', 'More tools (Speaker, Top, Break, Hide, PNG, Split, Delete)')}
                   >
-                    <Scissors size={12} />
-                    {tr('تقسیم', 'Split')}
-                  </button>
-                  {index < cues.length - 1 && (
-                    <button
-                      type="button"
-                      className="micro-action"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onChangeCues(mergeCueWithNext(cues, index), 'ادغام با بعدی');
-                      }}
-                      title={tr('ادغام با خط بعدی', 'Merge with next cue')}
-                    >
-                      <Combine size={12} />
-                      {tr('ادغام با بعدی', 'Merge Next')}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="micro-action danger"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const next = cues.filter((_, i) => i !== index).map((c, i) => ({ ...c, id: i + 1 }));
-                      onChangeCues(next, 'حذف خط');
-                    }}
-                    title="حذف این خط"
-                  >
-                    <Trash2 size={12} />
+                    <MoreHorizontal size={13} />
+                    {tr('بیشتر', 'More')}
                   </button>
                 </div>
+
+                {expandedCueId === cue.id && (
+                  <div className="cue-more-tray">
+                    <button
+                      type="button"
+                      className={`micro-action ${cue.speaker && cue.speaker !== '1' ? 'active-chip' : ''}`}
+                      style={
+                        cue.speaker && cue.speaker !== '1'
+                          ? { borderColor: SPEAKER_COLORS[cue.speaker].color, color: SPEAKER_COLORS[cue.speaker].color }
+                          : undefined
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const nextSpk: SubtitleCue['speaker'] =
+                          !cue.speaker || cue.speaker === '1' ? '2' : cue.speaker === '2' ? '3' : '1';
+                        updateCueField(index, { speaker: nextSpk === '1' ? undefined : nextSpk });
+                      }}
+                    >
+                      <UserRound size={12} />
+                      {cue.speaker ? tr(SPEAKER_COLORS[cue.speaker].label, `Speaker ${cue.speaker}`) : tr('گوینده ۱', 'Speaker 1')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`micro-action ${cue.customYPos === 'top' ? 'active-chip' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateCueField(index, { customYPos: cue.customYPos === 'top' ? undefined : 'top' });
+                      }}
+                    >
+                      <ArrowUpToLine size={12} />
+                      {cue.customYPos === 'top' ? tr('بالای صفحه ✓', 'Top ✓') : tr('بالا', 'Top')}
+                    </button>
+                    <button
+                      type="button"
+                      className="micro-action"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleLineBreak(index);
+                      }}
+                    >
+                      <CornerDownLeft size={12} />
+                      {tr('۲ خط', 'Break')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`micro-action ${cue.hidden ? 'active-chip' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        updateCueField(index, { hidden: !cue.hidden });
+                      }}
+                    >
+                      {cue.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+                      {cue.hidden ? tr('مخفی', 'Hidden') : tr('نمایش', 'Visible')}
+                    </button>
+                    {style && (
+                      <button
+                        type="button"
+                        className="micro-action"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleExportCueSticker(cue);
+                        }}
+                      >
+                        <ImageDown size={12} />
+                        PNG
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="micro-action"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onChangeCues(splitCue(cues, index), 'تقسیم خط');
+                      }}
+                    >
+                      <Scissors size={12} />
+                      {tr('تقسیم', 'Split')}
+                    </button>
+                    {index < cues.length - 1 && (
+                      <button
+                        type="button"
+                        className="micro-action"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onChangeCues(mergeCueWithNext(cues, index), 'ادغام با بعدی');
+                        }}
+                      >
+                        <Combine size={12} />
+                        {tr('ادغام با بعدی', 'Merge Next')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="micro-action danger"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const next = cues.filter((_, i) => i !== index).map((c, i) => ({ ...c, id: i + 1 }));
+                        onChangeCues(next, 'حذف خط');
+                      }}
+                      title={tr('حذف این خط', 'Delete cue')}
+                    >
+                      <Trash2 size={12} />
+                      {tr('حذف', 'Delete')}
+                    </button>
+                  </div>
+                )}
 
                 {emojiPickerCueId === cue.id && (
                   <div className="inline-picker-strip" onClick={(e) => e.stopPropagation()}>

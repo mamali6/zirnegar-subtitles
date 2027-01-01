@@ -307,40 +307,66 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
 
         {mode === 'auto' ? (
           <>
-            <div className="studio-grid">
-              {/* Left/Top Action Panel — mirrors Avanegar record-panel */}
-              <div className="record-panel">
-                <div className="record-actions">
-                  <button
-                    type="button"
-                    className="btn btn-record"
-                    disabled={isBusy}
-                    onClick={() => mediaInputRef.current?.click()}
-                  >
-                    <Captions size={18} />
-                    {tr('انتخاب ویدیو و ساخت زیرنویس', 'Pick Video & Generate Subtitles')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={isBusy}
-                    onClick={onOpenTeleprompter}
-                  >
-                    <Camera size={15} />
-                    {tr('ضبط با تله‌پرامپتر', 'Teleprompter')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={isBusy}
-                    onClick={() => manualVideoRef.current?.click()}
-                  >
-                    <Film size={15} />
-                    {tr('زیرنویس دستی', 'Manual Subtitles')}
-                  </button>
-                </div>
+            <div className="home-quick-grid">
+              <button
+                type="button"
+                className="home-quick-tile hero-primary"
+                disabled={isBusy}
+                onClick={() => mediaInputRef.current?.click()}
+              >
+                <span className="home-quick-icon">
+                  <Captions size={18} />
+                </span>
+                <strong>{tr('انتخاب ویدیو / صدا', 'Pick Video / Audio')}</strong>
+                <span>{tr('تولید خودکار و آفلاین زیرنویس', 'Offline AI auto-subtitles')}</span>
+              </button>
 
-                <div className="auto-translate-box">
+              {hasNativeDownloader && (
+                <button
+                  type="button"
+                  className="home-quick-tile"
+                  disabled={isBusy}
+                  onClick={() => onModeChange('link')}
+                >
+                  <span className="home-quick-icon">
+                    <Link2 size={18} />
+                  </span>
+                  <strong>{tr('لینک اینستاگرام / یوتیوب', 'Instagram / YouTube')}</strong>
+                  <span>{tr('دانلود مستقیم + زیرنویس خودکار', 'Direct download + auto-sub')}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="home-quick-tile"
+                disabled={isBusy}
+                onClick={onOpenTeleprompter}
+              >
+                <span className="home-quick-icon">
+                  <Camera size={18} />
+                </span>
+                <strong>{tr('ضبط با تله‌پرامپتر', 'Teleprompter Cam')}</strong>
+                <span>{tr('متن روی دوربین + زیرنویس فوری', 'Script near lens + instant sub')}</span>
+              </button>
+
+              <button
+                type="button"
+                className="home-quick-tile"
+                disabled={isBusy}
+                onClick={() => manualVideoRef.current?.click()}
+              >
+                <span className="home-quick-icon">
+                  <Film size={18} />
+                </span>
+                <strong>{tr('زیرنویس دستی', 'Manual Subtitles')}</strong>
+                <span>{tr('شروع سریع روی ویدیوی دلخواه', 'Write custom cues on video')}</span>
+              </button>
+            </div>
+
+            <div className="studio-grid">
+              {/* Auto-Translate & Settings Panel */}
+              <div className="record-panel">
+                <div className="auto-translate-box" style={{ borderStyle: 'solid' }}>
                   <label className="switch-label">
                     <input
                       type="checkbox"
