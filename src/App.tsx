@@ -45,8 +45,17 @@ import {
   saveProjectMedia,
 } from './storage/db';
 import { getAndroidBridge } from './utils/fileDownload';
+import {
+  isAndroidDownloaderAvailable,
+  startNativeVideoDownload,
+} from './utils/nativeDownloader';
 import { acquireWakeLock } from './utils/wakeLock';
-import { LauncherView, type AutoSubtitleJobSpec } from './components/LauncherView';
+import {
+  LauncherView,
+  type AutoSubtitleJobSpec,
+  type LauncherMode,
+  type LinkSubtitleJobSpec,
+} from './components/LauncherView';
 import { VideoStage } from './components/VideoStage';
 import { CueEditorPanel } from './components/CueEditorPanel';
 import { TranslatePanel } from './components/TranslatePanel';
@@ -76,7 +85,10 @@ export default function App() {
   const [mediaBlob, setMediaBlob] = useState<Blob | null>(null);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
 
-  const [launcherMode, setLauncherMode] = useState<'auto' | 'import'>('auto');
+  const [launcherMode, setLauncherMode] = useState<LauncherMode>('auto');
+  const [sharedLinkUrl, setSharedLinkUrl] = useState('');
+  const [canCancelBusy, setCanCancelBusy] = useState(false);
+  const activeDownloadCancelRef = useRef<(() => void) | null>(null);
   const [projectFilter, setProjectFilter] = useState<ProjectFilter>('all');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -257,6 +269,89 @@ export default function App() {
     [openProjectInStudio]
   );
 
+  const handleStartLinkDownload = useCallback(
+    async (spec: LinkSubtitleJobSpec) => {
+      setErrorMsg('');
+      setActiveProject(null);
+      setMediaBlob(null);
+      setLauncherMode('link');
+      setSharedLinkUrl(spec.url);
+      setBusyStage(tr('آماده‌سازی موتور دانلود yt-dlp...', 'Preparing yt-dlp downloader engine...'));
+      setBusyRatio(0.03);
+      setBusyPartial('');
+      setCanCancelBusy(true);
+
+      const wake = await acquireWakeLock();
+      try {
+        const job = startNativeVideoDownload(spec.url, spec.quality, (p) => {
+          const etaLabel =
+            p.etaSec > 0
+              ? ` (${Math.floor(p.etaSec / 60) > 0 ? `${Math.floor(p.etaSec / 60)}m ` : ''}${p.etaSec % 60}s)`
+              : '';
+          if (p.stage === 'init') {
+            setBusyStage(tr('آماده‌سازی موتور yt-dlp و FFmpeg...', 'Initializing yt-dlp & FFmpeg...'));
+            setBusyRatio(0.04);
+          } else if (p.stage === 'fetching') {
+            setBusyStage(tr('دریافت اطلاعات ویدیو از لینک...', 'Fetching video metadata...'));
+            setBusyRatio(0.08);
+          } else if (p.stage === 'merging') {
+            setBusyStage(tr('ترکیب تصویر و صدا با FFmpeg...', 'Merging HD video & audio with FFmpeg...'));
+            setBusyRatio(0.92);
+          } else if (p.stage === 'loading') {
+            setBusyStage(tr('بارگذاری ویدیو در استودیو...', 'Loading downloaded video...'));
+            setBusyRatio(0.97);
+          } else {
+            const pct = p.percent >= 0 ? p.percent : 0;
+            setBusyStage(
+              tr(
+                `در حال دانلود ویدیو... ${pct}%${etaLabel}`,
+                `Downloading video... ${pct}%${etaLabel}`
+              )
+            );
+            setBusyRatio(0.1 + (pct / 100) * 0.78);
+          }
+        });
+
+        activeDownloadCancelRef.current = job.cancel;
+        const downloaded = await job.promise;
+        activeDownloadCancelRef.current = null;
+        setCanCancelBusy(false);
+        await wake.release();
+
+        // Feed downloaded video straight into offline TinyASR + optional TinyTranslate studio pipeline
+        await handleStartAutoSubtitle({
+          file: downloaded.file,
+          speechLang: spec.speechLang,
+          segmentPreset: spec.segmentPreset,
+          autoTranslate: spec.autoTranslate,
+          translateTarget: spec.translateTarget,
+          bilingual: spec.bilingual,
+        });
+      } catch (err) {
+        activeDownloadCancelRef.current = null;
+        setCanCancelBusy(false);
+        await wake.release();
+        setBusyStage('');
+        setBusyRatio(0);
+        setBusyPartial('');
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg !== 'CANCELLED') {
+          setErrorMsg(
+            tr(
+              `خطا در دانلود لینک: ${msg} — اگر از ایران وصل هستید VPN را بررسی کنید یا موتور yt-dlp را آپدیت کنید.`,
+              `Link download error: ${msg} — Check your connection/VPN or update the yt-dlp engine.`
+            )
+          );
+        }
+      }
+    },
+    [handleStartAutoSubtitle, tr]
+  );
+
+  const handleCancelBusy = useCallback(() => {
+    activeDownloadCancelRef.current?.();
+  }, []);
+
   const readSubtitleTextSmart = async (file: File): Promise<string> => {
     const buf = await file.arrayBuffer();
     const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(buf);
@@ -343,18 +438,39 @@ export default function App() {
       const raw = bridge?.consumePendingShare?.();
       if (!raw) return;
       try {
-        const parsed = JSON.parse(raw) as { files?: Array<{ name: string; mime: string; base64: string }> };
+        const parsed = JSON.parse(raw) as {
+          files?: Array<{ name: string; mime: string; base64: string }>;
+          sharedUrl?: string;
+        };
         const files = (parsed.files || []).map((f) => base64ToFile(f.base64, f.name, f.mime));
-        if (!files.length) return;
-        const sub = files.find((f) => isSubtitleFile(f));
-        const media = files.find((f) => !isSubtitleFile(f));
-        if (sub) {
-          handleImportSubtitleFile(sub, media);
-        } else if (media) {
-          handleStartAutoSubtitle({
-            file: media,
+        if (files.length > 0) {
+          const sub = files.find((f) => isSubtitleFile(f));
+          const media = files.find((f) => !isSubtitleFile(f));
+          if (sub) {
+            handleImportSubtitleFile(sub, media);
+          } else if (media) {
+            handleStartAutoSubtitle({
+              file: media,
+              speechLang: 'auto',
+              segmentPreset: 'standard',
+              autoTranslate: false,
+              translateTarget: 'fa',
+              bilingual: false,
+            });
+          }
+          return;
+        }
+        if (parsed.sharedUrl && isAndroidDownloaderAvailable()) {
+          const low = parsed.sharedUrl.toLowerCase();
+          const isShortForm =
+            low.includes('instagram.com/reel') ||
+            low.includes('youtube.com/shorts') ||
+            low.includes('tiktok.com');
+          handleStartLinkDownload({
+            url: parsed.sharedUrl,
+            quality: '720p',
             speechLang: 'auto',
-            segmentPreset: 'standard',
+            segmentPreset: isShortForm ? 'reels' : 'standard',
             autoTranslate: false,
             translateTarget: 'fa',
             bilingual: false,
@@ -405,7 +521,7 @@ export default function App() {
     }
 
     return () => window.removeEventListener('zirnegar-native-share', consumeNative);
-  }, [handleImportSubtitleFile, handleStartAutoSubtitle]);
+  }, [handleImportSubtitleFile, handleStartAutoSubtitle, handleStartLinkDownload]);
 
   const handleChangeCues = useCallback(
     (nextCues: SubtitleCue[]) => {
@@ -756,7 +872,11 @@ export default function App() {
             busyRatio={busyRatio}
             busyPartial={busyPartial}
             errorMsg={errorMsg}
+            canCancelBusy={canCancelBusy}
+            onCancelBusy={handleCancelBusy}
+            sharedLinkUrl={sharedLinkUrl}
             onStartAutoSubtitle={handleStartAutoSubtitle}
+            onStartLinkDownload={handleStartLinkDownload}
             onImportSubtitleFile={handleImportSubtitleFile}
             onCreateManualVideoProject={handleCreateManualVideoProject}
             onOpenProject={(p) => openProjectInStudio(p)}
@@ -764,6 +884,7 @@ export default function App() {
               await deleteProject(id);
               setProjects((prev) => prev.filter((p) => p.id !== id));
             }}
+            onOpenModels={() => setShowModels(true)}
           />
         ) : (
           <div className="active-studio-wrap">

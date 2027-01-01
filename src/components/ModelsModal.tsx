@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Database, Download, HardDrive, Languages, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Database, Download, HardDrive, Languages, RefreshCw, Trash2, X } from 'lucide-react';
 import type { DownloadProgress } from '../types';
 import { MODELS } from '../engine/models';
 import { tinyASREngine } from '../engine/tinyasrEngine';
 import { tinyTranslateEngine } from '../translate/tinytranslateEngine';
 import { formatBytesFa, inspectStorageUsage, type StorageReport } from '../utils/storageStats';
+import {
+  getNativeYtDlpVersion,
+  isAndroidDownloaderAvailable,
+  updateNativeYtDlp,
+} from '../utils/nativeDownloader';
 import { useI18n } from '../i18n';
 
 interface ModelsModalProps {
@@ -26,6 +31,8 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
   const [storage, setStorage] = useState<StorageReport | null>(null);
   const [busyKey, setBusyKey] = useState('');
   const [msg, setMsg] = useState('');
+  const hasNativeDownloader = isAndroidDownloaderAvailable();
+  const [ytDlpVer, setYtDlpVer] = useState(() => (hasNativeDownloader ? getNativeYtDlpVersion() : ''));
 
   const refresh = async () => {
     const [asrList, ttOk, st] = await Promise.all([
@@ -78,6 +85,40 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
     }
     await refresh();
     setMsg('کش انتخاب‌شده پاکسازی شد.');
+  };
+
+  const handleUpdateYtDlp = async () => {
+    setBusyKey('yt-dlp-update');
+    setMsg('');
+    try {
+      const res = await updateNativeYtDlp();
+      if (res.version) setYtDlpVer(res.version);
+      if (res.status === 'done') {
+        setMsg(
+          tr(
+            `موتور دانلود (yt-dlp) با موفقیت به نسخه ${res.version || 'جدید'} آپدیت شد.`,
+            `Video downloader engine (yt-dlp) updated to ${res.version || 'latest'}.`
+          )
+        );
+      } else if (res.status === 'up_to_date') {
+        setMsg(
+          tr(
+            `موتور دانلود هم‌اکنون به‌روز است (${res.version || 'آخرین نسخه'}).`,
+            `Video downloader engine is already up to date (${res.version || 'latest'}).`
+          )
+        );
+      } else {
+        setMsg(
+          res.message ||
+            tr(
+              'خطا در آپدیت موتور دانلود. لطفاً اتصال اینترنت یا فیلترشکن را بررسی کنید.',
+              'Failed to update downloader engine. Check your internet / VPN connection.'
+            )
+        );
+      }
+    } finally {
+      setBusyKey('');
+    }
   };
 
   const handleClearAll = async () => {
@@ -238,6 +279,42 @@ export const ModelsModal: React.FC<ModelsModalProps> = ({
               })}
             </div>
           </div>
+
+          {hasNativeDownloader && (
+            <div className="section-card highlight-card">
+              <div className="section-head compact">
+                <RefreshCw size={16} />
+                <h3>{tr('موتور دانلود لینک اینستاگرام و یوتیوب (yt-dlp)', 'Instagram & YouTube Link Engine (yt-dlp)')}</h3>
+              </div>
+              <p className="muted-p">
+                {tr(
+                  'مخصوص نسخه اندروید: اگر اینستاگرام یا یوتیوب ساختارش را تغییر داد، بدون نیاز به نصب نسخه جدید برنامه، موتور دانلود را از اینجا به‌روزرسانی کنید.',
+                  'Android-only: If Instagram or YouTube changes its API, update the built-in yt-dlp engine here without reinstalling the app.'
+                )}
+              </p>
+              <div className="model-item-row">
+                <div>
+                  <strong>{tr('موتور yt-dlp + FFmpeg بومی', 'Built-in yt-dlp + FFmpeg')}</strong>
+                  <span className="sub">
+                    {ytDlpVer
+                      ? `${tr('نسخه فعلی:', 'Current version:')} ${ytDlpVer}`
+                      : tr('آماده روی دستگاه', 'Ready on device')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  disabled={Boolean(busyKey)}
+                  onClick={handleUpdateYtDlp}
+                >
+                  <RefreshCw size={14} className={busyKey === 'yt-dlp-update' ? 'spin-icon' : ''} />
+                  {busyKey === 'yt-dlp-update'
+                    ? tr('در حال بررسی...', 'Updating...')
+                    : tr('آپدیت موتور', 'Update Engine')}
+                </button>
+              </div>
+            </div>
+          )}
 
           {msg && <div className="inline-toast">{msg}</div>}
 

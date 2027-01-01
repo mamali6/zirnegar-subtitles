@@ -1,9 +1,16 @@
-interface ZirnegarAndroidBridge {
+export interface ZirnegarAndroidBridge {
   saveFile?: (base64: string, filename: string, mime: string) => boolean;
   startChunkedSave?: (filename: string, mime: string) => string;
   appendChunk?: (token: string, base64Chunk: string) => boolean;
   finishChunkedSave?: (token: string) => boolean;
   consumePendingShare?: () => string;
+  hasVideoDownloader?: () => boolean;
+  getYtDlpVersion?: () => string;
+  startVideoDownload?: (url: string, quality: string) => string;
+  cancelVideoDownload?: (jobId: string) => boolean;
+  readDownloadedFileChunk?: (filePath: string, offset: number, length: number) => string;
+  deleteDownloadedFile?: (filePath: string) => void;
+  updateYtDlpEngine?: () => void;
 }
 
 export function getAndroidBridge(): ZirnegarAndroidBridge | null {

@@ -2530,3 +2530,139 @@ button:disabled {
   font-weight: 900;
   font-size: 11.5px;
 }
+
+/* Android-Only Link Downloader Panel */
+.link-downloader-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.link-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.link-input-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 0 10px;
+  transition: border-color 0.15s;
+}
+
+.link-input-wrap:focus-within {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.link-input-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.link-url-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  padding: 11px 2px;
+  outline: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.platform-detect-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.platform-pill {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #ffffff;
+}
+
+.platform-youtube {
+  background: #dc2626;
+}
+.platform-instagram {
+  background: linear-gradient(135deg, #f59e0b, #ec4899, #8b5cf6);
+}
+.platform-tiktok {
+  background: #111827;
+}
+.platform-x {
+  background: #0f172a;
+}
+.platform-other {
+  background: var(--accent);
+}
+
+.quality-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quality-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quality-chip {
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  transition: all 0.15s;
+}
+
+.quality-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.link-actions-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.link-hint-box {
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+@keyframes zirnegarSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-icon {
+  animation: zirnegarSpin 0.9s linear infinite;
+}

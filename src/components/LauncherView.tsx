@@ -1,20 +1,33 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Captions,
+  ClipboardPaste,
   Clock,
+  Download,
   FileText,
   Film,
   FolderOpen,
   Languages,
+  Link2,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { SubtitleProject } from '../types';
 import { type CueSegmentPreset, formatShortTime } from '../subtitles/formats';
 import { getLangLabel } from '../engine/models';
 import { TRANSLATE_LANGS } from '../translate/languages';
+import {
+  detectLinkPlatform,
+  extractUrlFromText,
+  isAndroidDownloaderAvailable,
+  type VideoDownloadQuality,
+} from '../utils/nativeDownloader';
 import { useI18n } from '../i18n';
+
+export type LauncherMode = 'auto' | 'link' | 'import';
 
 export interface AutoSubtitleJobSpec {
   file: File;
@@ -25,19 +38,34 @@ export interface AutoSubtitleJobSpec {
   bilingual: boolean;
 }
 
+export interface LinkSubtitleJobSpec {
+  url: string;
+  quality: VideoDownloadQuality;
+  speechLang: string;
+  segmentPreset: CueSegmentPreset;
+  autoTranslate: boolean;
+  translateTarget: string;
+  bilingual: boolean;
+}
+
 interface LauncherViewProps {
-  mode: 'auto' | 'import';
-  onModeChange: (m: 'auto' | 'import') => void;
+  mode: LauncherMode;
+  onModeChange: (m: LauncherMode) => void;
   projects: SubtitleProject[];
   busyStage: string;
   busyRatio: number;
   busyPartial: string;
   errorMsg: string;
+  canCancelBusy?: boolean;
+  onCancelBusy?: () => void;
+  sharedLinkUrl?: string;
   onStartAutoSubtitle: (spec: AutoSubtitleJobSpec) => void;
+  onStartLinkDownload: (spec: LinkSubtitleJobSpec) => void;
   onImportSubtitleFile: (subFile: File, optionalMediaFile?: File) => void;
   onCreateManualVideoProject: (mediaFile: File) => void;
   onOpenProject: (project: SubtitleProject) => void;
   onDeleteProject: (id: string) => void;
+  onOpenModels: () => void;
 }
 
 const QUICK_ASR_LANGS = [
@@ -65,13 +93,19 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
   busyRatio,
   busyPartial,
   errorMsg,
+  canCancelBusy,
+  onCancelBusy,
+  sharedLinkUrl,
   onStartAutoSubtitle,
+  onStartLinkDownload,
   onImportSubtitleFile,
   onCreateManualVideoProject,
   onOpenProject,
   onDeleteProject,
+  onOpenModels,
 }) => {
   const { isEn, tr } = useI18n();
+  const hasNativeDownloader = isAndroidDownloaderAvailable();
   const [speechLang, setSpeechLang] = useState('auto');
   const [segmentPreset, setSegmentPreset] = useState<CueSegmentPreset>('standard');
   const [autoTranslate, setAutoTranslate] = useState(false);
@@ -80,6 +114,9 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'cues'>('newest');
+
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkQuality, setLinkQuality] = useState<VideoDownloadQuality>('720p');
 
   const [pendingSubFile, setPendingSubFile] = useState<File | null>(null);
   const [pendingPairVideo, setPendingPairVideo] = useState<File | null>(null);
@@ -90,6 +127,50 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
   const pairVideoRef = useRef<HTMLInputElement | null>(null);
 
   const isBusy = Boolean(busyStage);
+  const extractedLink = useMemo(() => extractUrlFromText(linkUrl), [linkUrl]);
+  const detectedPlatform = useMemo(
+    () => (extractedLink ? detectLinkPlatform(extractedLink) : null),
+    [extractedLink]
+  );
+
+  useEffect(() => {
+    if (sharedLinkUrl) {
+      setLinkUrl(sharedLinkUrl);
+    }
+  }, [sharedLinkUrl]);
+
+  const handleLinkInputChange = (val: string) => {
+    setLinkUrl(val);
+    const low = val.toLowerCase();
+    if (low.includes('instagram.com/reel') || low.includes('youtube.com/shorts') || low.includes('tiktok.com')) {
+      setSegmentPreset('reels');
+    }
+  };
+
+  const handlePasteLink = async () => {
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (txt) {
+        const clean = extractUrlFromText(txt) || txt.trim();
+        handleLinkInputChange(clean);
+      }
+    } catch {
+      // Clipboard API may require focus/permission in WebView; user can long-press input to paste
+    }
+  };
+
+  const handleTriggerLinkDownload = () => {
+    if (!extractedLink || isBusy) return;
+    onStartLinkDownload({
+      url: extractedLink,
+      quality: linkQuality,
+      speechLang,
+      segmentPreset,
+      autoTranslate,
+      translateTarget,
+      bilingual,
+    });
+  };
 
   const handlePickedMedia = (file: File) => {
     onStartAutoSubtitle({
@@ -130,6 +211,17 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
             <Captions size={16} />
             {tr('ساخت خودکار زیرنویس از ویدیو', 'Auto-Generate Subtitles from Video')}
           </button>
+          {hasNativeDownloader && (
+            <button
+              type="button"
+              className={`mode-btn ${mode === 'link' ? 'active' : ''}`}
+              onClick={() => onModeChange('link')}
+              disabled={isBusy}
+            >
+              <Link2 size={16} />
+              {tr('دانلود از لینک (اینستاگرام / یوتیوب)', 'Download Link (Instagram / YouTube)')}
+            </button>
+          )}
           <button
             type="button"
             className={`mode-btn ${mode === 'import' ? 'active' : ''}`}
@@ -146,7 +238,9 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
             <h2>
               {mode === 'auto'
                 ? tr('استودیوی ساخت و چسباندن زیرنویس (۱۰۰٪ روی دستگاه)', 'Offline AI Subtitle & Hardsub Studio (100% On-Device)')
-                : tr('ویرایش، ترجمه و هاردساب فایل زیرنویس آماده', 'Edit, Translate & Burn Existing Subtitles')}
+                : mode === 'link'
+                  ? tr('دانلود مستقیم از اینستاگرام و یوتیوب + زیرنویس خودکار', 'Download Instagram & YouTube Links + Auto-Subtitle')
+                  : tr('ویرایش، ترجمه و هاردساب فایل زیرنویس آماده', 'Edit, Translate & Burn Existing Subtitles')}
             </h2>
             <p>
               {mode === 'auto'
@@ -154,14 +248,19 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                     'ویدیو یا فایل صوتی را انتخاب کنید؛ با TinyASR زمان‌بندی می‌شود، با TinyTranslate ترجمه می‌شود و مستقیم روی ویدیو می‌چسبد.',
                     'Pick a video or audio file — transcribe with TinyASR, translate offline with TinyTranslate, style & burn directly into MP4.'
                   )
-                : tr(
-                    'فایل زیرنویس SRT، VTT یا ASS را وارد کنید و در صورت نیاز همراه ویدیو روی آن استایل بدهید و بچسبانید.',
-                    'Import any SRT, VTT, or ASS subtitle file and optionally attach a video to preview, style & burn hardsubs.'
-                  )}
+                : mode === 'link'
+                  ? tr(
+                      'لینک ریلز/پست اینستاگرام، یوتیوب، شورتس، تیک‌تاک یا X را وارد کنید تا مستقیم روی گوشی دانلود و بلافاصله آفلاین زیرنویس شود.',
+                      'Paste an Instagram Reel/Post, YouTube, Shorts, TikTok, or X link to download natively on your phone and auto-subtitle offline.'
+                    )
+                  : tr(
+                      'فایل زیرنویس SRT، VTT یا ASS را وارد کنید و در صورت نیاز همراه ویدیو روی آن استایل بدهید و بچسبانید.',
+                      'Import any SRT, VTT, or ASS subtitle file and optionally attach a video to preview, style & burn hardsubs.'
+                    )}
             </p>
           </div>
 
-          {mode === 'auto' && (
+          {(mode === 'auto' || mode === 'link') && (
             <div className="studio-controls-row">
               <select
                 className="select-box"
@@ -329,6 +428,186 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
               }}
             />
           </>
+        ) : mode === 'link' && hasNativeDownloader ? (
+          <div className="link-downloader-panel">
+            <div className="link-input-row">
+              <div className="link-input-wrap">
+                <Link2 size={16} className="link-input-icon" />
+                <input
+                  type="url"
+                  dir="ltr"
+                  className="link-url-input"
+                  placeholder="https://www.instagram.com/reel/... or https://youtube.com/watch?v=..."
+                  value={linkUrl}
+                  onChange={(e) => handleLinkInputChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && extractedLink && !isBusy) {
+                      handleTriggerLinkDownload();
+                    }
+                  }}
+                  disabled={isBusy}
+                />
+                {linkUrl && !isBusy && (
+                  <button
+                    type="button"
+                    className="icon-btn-xs"
+                    onClick={() => setLinkUrl('')}
+                    aria-label={tr('پاک کردن لینک', 'Clear link')}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handlePasteLink}
+                disabled={isBusy}
+              >
+                <ClipboardPaste size={15} />
+                {tr('چسباندن', 'Paste')}
+              </button>
+            </div>
+
+            {detectedPlatform && (
+              <div className="platform-detect-row">
+                <span className={`platform-pill platform-${detectedPlatform}`}>
+                  {detectedPlatform === 'youtube'
+                    ? 'YouTube'
+                    : detectedPlatform === 'instagram'
+                      ? 'Instagram'
+                      : detectedPlatform === 'tiktok'
+                        ? 'TikTok'
+                        : detectedPlatform === 'x'
+                          ? 'X / Twitter'
+                          : tr('لینک ویدیو', 'Video Link')}
+                </span>
+                <span className="muted-p" style={{ fontSize: 11.5 }}>
+                  {tr('لینک معتبر شناسایی شد', 'Valid link detected')}
+                </span>
+              </div>
+            )}
+
+            <div className="quality-row">
+              <span className="mini-label">{tr('کیفیت دانلود:', 'Download Quality:')}</span>
+              <div className="quality-pills">
+                {(
+                  [
+                    { id: '720p', fa: '720p سریع (پیشنهادی)', en: '720p Fast (Recommended)' },
+                    { id: '1080p', fa: '1080p HD (با FFmpeg)', en: '1080p HD (FFmpeg)' },
+                    { id: 'best', fa: 'بالاترین کیفیت', en: 'Best Quality' },
+                    { id: 'audio', fa: 'فقط صدا (پادکست)', en: 'Audio Only (Podcast)' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`quality-chip ${linkQuality === opt.id ? 'active' : ''}`}
+                    onClick={() => setLinkQuality(opt.id)}
+                    disabled={isBusy}
+                  >
+                    {isEn ? opt.en : opt.fa}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="auto-translate-box">
+              <label className="switch-label">
+                <input
+                  type="checkbox"
+                  checked={autoTranslate}
+                  onChange={(e) => setAutoTranslate(e.target.checked)}
+                  disabled={isBusy}
+                />
+                <span>
+                  <Languages size={14} style={{ verticalAlign: 'middle', marginInlineEnd: 5 }} />
+                  {tr('ترجمه خودکار بلافاصله پس از دانلود و استخراج (TinyTranslate)', 'Auto-translate right after download & transcription (TinyTranslate)')}
+                </span>
+              </label>
+
+              {autoTranslate && (
+                <div className="form-grid-2" style={{ marginTop: 10 }}>
+                  <select
+                    className="select-box"
+                    value={translateTarget}
+                    onChange={(e) => setTranslateTarget(e.target.value)}
+                    disabled={isBusy}
+                  >
+                    {TRANSLATE_LANGS.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {isEn ? `To ${l.nameEn} (${l.nativeName})` : `به ${l.nameFa} (${l.nativeName})`}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select-box"
+                    value={bilingual ? 'bi' : 'mono'}
+                    onChange={(e) => setBilingual(e.target.value === 'bi')}
+                    disabled={isBusy}
+                  >
+                    <option value="mono">{tr('تک‌زبانه (فقط ترجمه)', 'Single language (Translation only)')}</option>
+                    <option value="bi">{tr('دوزبانه (ترجمه + اصلی)', 'Bilingual (Translated + Original)')}</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="link-actions-bar">
+              <button
+                type="button"
+                className="btn btn-record"
+                style={{ flex: 1 }}
+                disabled={!extractedLink || isBusy}
+                onClick={handleTriggerLinkDownload}
+              >
+                <Download size={17} />
+                {tr('دانلود ویدیو و ساخت زیرنویس خودکار', 'Download Video & Generate Subtitles')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={isBusy}
+                onClick={onOpenModels}
+                title={tr('به‌روزرسانی موتور دانلود yt-dlp', 'Update yt-dlp downloader engine')}
+              >
+                <RefreshCw size={14} />
+                {tr('آپدیت موتور', 'Update Engine')}
+              </button>
+            </div>
+
+            {isBusy && (
+              <div className="progress-banner">
+                <div className="progress-row">
+                  <strong>{busyStage}</strong>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span>{Math.round(busyRatio * 100)}٪</span>
+                    {canCancelBusy && onCancelBusy && (
+                      <button type="button" className="btn btn-sm btn-danger-soft" onClick={onCancelBusy}>
+                        <X size={13} />
+                        {tr('لغو', 'Cancel')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="progress-track">
+                  <div className="progress-fill" style={{ width: `${Math.max(5, Math.round(busyRatio * 100))}%` }} />
+                </div>
+                {busyPartial && (
+                  <div className="live-preview" dir="auto" style={{ minHeight: 42, marginTop: 4 }}>
+                    {busyPartial.slice(-200)}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="link-hint-box">
+              {tr(
+                'نکته: برای دانلود از اینستاگرام و یوتیوب در ایران، فیلترشکن گوشی روشن باشد. همچنین می‌توانید مستقیم از داخل اپ اینستاگرام یا یوتیوب گزینه Share ← زیرنگار را بزنید تا دانلود و زیرنویس خودکار شروع شود.',
+                'Tip: Public Instagram Reels/Posts, YouTube, Shorts, TikTok & X links work directly. You can also tap Share → Zirnegar inside Instagram or YouTube to download and subtitle in 1 tap!'
+              )}
+            </div>
+          </div>
         ) : (
           <div className="studio-grid">
             <div
