@@ -69,6 +69,8 @@ import {
   type SavedStyleTemplate,
 } from '../utils/savedStyles';
 import { computeJumpCutPlan } from '../utils/jumpCut';
+import { buildOfflineTtsDubBuffer, isNativeTtsAvailable, speakCuePreviewWeb } from '../utils/ttsDubbing';
+import { isNativeFfmpegAvailable, type NativeFfmpegToolMode, runFastMediaTool } from '../utils/nativeFfmpeg';
 import { cuesToAss, cuesToPlainText, cuesToSingleTrackSrt, cuesToSrt, cuesToVtt, formatShortTime } from '../subtitles/formats';
 import {
   burnSubtitlesToVideo,
@@ -155,6 +157,14 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   const [customCaptionText, setCustomCaptionText] = useState('');
   const [bgMusicFile, setBgMusicFile] = useState<File | null>(null);
   const [bgMusicVolume, setBgMusicVolume] = useState(0.18);
+  const [bgMusicDucking, setBgMusicDucking] = useState(true);
+  const [voiceVolume, setVoiceVolume] = useState(1.0);
+  const [ttsDubEnabled, setTtsDubEnabled] = useState(false);
+  const [ttsDubLang, setTtsDubLang] = useState(() => project.translatedLang || project.language || 'fa');
+  const [ttsDubRate, setTtsDubRate] = useState(1.05);
+  const [ffBusy, setFfBusy] = useState('');
+  const hasNativeTts = isNativeTtsAvailable();
+  const hasNativeFfmpeg = isNativeFfmpegAvailable();
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const bgMusicInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -315,6 +325,19 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
       const baseOffset = burnTranslateMode !== 'none' && srcLang !== burnTargetLang ? 0.35 : 0;
       const weight = 1 - baseOffset;
 
+      let ttsDubBuffer: AudioBuffer | null = null;
+      if (ttsDubEnabled && hasNativeTts) {
+        setBurnStage(tr('ساخت صدای دوبله آفلاین (Android Text-to-Speech)...', 'Synthesizing offline TTS voiceover...'));
+        ttsDubBuffer = await buildOfflineTtsDubBuffer(
+          cuesToBurn,
+          ttsDubLang,
+          Math.max(1, project.durationSec || 60),
+          48000,
+          ttsDubRate,
+          (done, total) => setBurnRatio(baseOffset + (done / Math.max(1, total)) * (weight * 0.25))
+        );
+      }
+
       const { blob, ext } = await burnSubtitlesToVideo(mediaBlob, cuesToBurn, {
         style,
         aspectRatio,
@@ -325,6 +348,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         trimEndSec: trimEndSec > 0 ? trimEndSec : undefined,
         bgMusicBlob: bgMusicFile,
         bgMusicVolume,
+        bgMusicDucking,
+        voiceVolume,
+        ttsDubBuffer,
+        ttsDubVolume: 1.0,
         jumpCutEnabled,
         jumpCutThresholdSec,
         exportSpeed,
@@ -335,7 +362,9 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           setBurnStage(
             `در حال ساخت ویدیوی زیرنویس‌دار (${eng || 'Hardsub'})...`
           );
-          setBurnRatio(baseOffset + ratio * weight);
+          const renderStart = ttsDubBuffer ? baseOffset + weight * 0.25 : baseOffset;
+          const renderWeight = ttsDubBuffer ? weight * 0.75 : weight;
+          setBurnRatio(renderStart + ratio * renderWeight);
         },
       });
 
@@ -1418,6 +1447,83 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           </div>
         )}
 
+        {/* Blur Mask Over Old Hardsubs (ideal for translating foreign Reels!) */}
+        {project.isVideo && (
+          <div className="section-card">
+            <div className="section-head compact">
+              <Sparkles size={16} />
+              <h3>{tr('محو کردن زیرنویس قبلی ویدیو (Blur Mask — مخصوص ترجمه ریلز خارجی)', 'Blur Mask Over Existing Hardsubs')}</h3>
+            </div>
+            <label className="switch-label">
+              <input
+                type="checkbox"
+                checked={Boolean(style.blurMaskEnabled)}
+                onChange={(e) => onUpdateStyle({ blurMaskEnabled: e.target.checked })}
+              />
+              <span>{tr('فعال‌سازی نوار تارکننده پشت زیرنویس فارسی (محو زیرنویس انگلیسی قبلی)', 'Enable blur/cover strip to hide existing burned-in subtitles')}</span>
+            </label>
+            {style.blurMaskEnabled && (
+              <div className="form-grid-2" style={{ marginTop: 8 }}>
+                <label className="field">
+                  <span>{tr('نوع پوشش', 'Mask Style')}</span>
+                  <select
+                    value={style.blurMaskMode || 'blur'}
+                    onChange={(e) =>
+                      onUpdateStyle({ blurMaskMode: e.target.value as 'blur' | 'dark-blur' | 'solid' })
+                    }
+                  >
+                    <option value="blur">{tr('شیشه‌ای تار (Blur)', 'Frosted Blur')}</option>
+                    <option value="dark-blur">{tr('تار + تیره (بهترین خوانایی)', 'Dark Frosted Blur (Best Contrast)')}</option>
+                    <option value="solid">{tr('نوار مشکی یکدست', 'Solid Dark Band')}</option>
+                  </select>
+                </label>
+                <label className="range-field">
+                  <div>
+                    <span>{tr('شدت تارشدگی', 'Blur Strength')}</span>
+                    <strong>{style.blurMaskStrength || 16}px</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={6}
+                    max={30}
+                    step={2}
+                    value={style.blurMaskStrength || 16}
+                    onChange={(e) => onUpdateStyle({ blurMaskStrength: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="range-field">
+                  <div>
+                    <span>{tr('موقعیت عمودی نوار (از پایین)', 'Mask Position (from bottom)')}</span>
+                    <strong>{style.blurMaskYPct ?? 10}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={80}
+                    step={1}
+                    value={style.blurMaskYPct ?? 10}
+                    onChange={(e) => onUpdateStyle({ blurMaskYPct: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="range-field">
+                  <div>
+                    <span>{tr('ارتفاع نوار پوشاننده', 'Mask Height')}</span>
+                    <strong>{style.blurMaskHeightPct || 14}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={6}
+                    max={34}
+                    step={1}
+                    value={style.blurMaskHeightPct || 14}
+                    onChange={(e) => onUpdateStyle({ blurMaskHeightPct: Number(e.target.value) })}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Animated Branded Outro CTA End-Card */}
         <div className="section-card">
           <div className="section-head compact">
@@ -1731,15 +1837,32 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           )}
         </div>
 
-        {/* Capzy-style Offline Background Music Mixer */}
+        {/* Capzy-style Offline Audio Mixer + Background Music + Auto Ducking */}
         <div className="trim-box">
           <div className="progress-meta">
             <span>
-              <Music size={13} style={{ verticalAlign: 'middle' }} />{' '}
-              {tr('موزیک پس‌زمینه ویدیو (اختیاری — میکس آفلاین در MP4):', 'Background Music Track (Optional — Offline MP4 Mix):')}
+              <Volume2 size={13} style={{ verticalAlign: 'middle' }} />{' '}
+              {tr('میکسر صدا و موزیک پس‌زمینه (Auto Audio Ducking):', 'Audio Mixer & Background Music (Auto Ducking):')}
             </span>
             {bgMusicFile && <strong style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>{bgMusicFile.name}</strong>}
           </div>
+
+          <label className="range-field" style={{ marginTop: 6 }}>
+            <div>
+              <span>{tr('میزان صدای اصلی ویدیو (۰٪ = بی‌صدا)', 'Original Video Audio Volume (0% = Mute)')}</span>
+              <strong>{Math.round(voiceVolume * 100)}%</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={voiceVolume}
+              disabled={burning}
+              onChange={(e) => setVoiceVolume(Number(e.target.value))}
+            />
+          </label>
+
           <div className="btn-row wrap" style={{ marginTop: 6 }}>
             <button type="button" className="pill-btn" disabled={burning} onClick={() => bgMusicInputRef.current?.click()}>
               <Music size={13} />
@@ -1753,20 +1876,30 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             )}
           </div>
           {bgMusicFile && (
-            <label className="range-field" style={{ marginTop: 8 }}>
-              <div>
-                <span>{tr('صدای موزیک پس‌زمینه زیر گوینده', 'Background Music Volume')}</span>
-                <strong>{Math.round(bgMusicVolume * 100)}%</strong>
-              </div>
-              <input
-                type="range"
-                min={0.05}
-                max={0.65}
-                step={0.02}
-                value={bgMusicVolume}
-                onChange={(e) => setBgMusicVolume(Number(e.target.value))}
-              />
-            </label>
+            <>
+              <label className="range-field" style={{ marginTop: 8 }}>
+                <div>
+                  <span>{tr('صدای موزیک پس‌زمینه', 'Background Music Volume')}</span>
+                  <strong>{Math.round(bgMusicVolume * 100)}%</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0.05}
+                  max={0.65}
+                  step={0.02}
+                  value={bgMusicVolume}
+                  onChange={(e) => setBgMusicVolume(Number(e.target.value))}
+                />
+              </label>
+              <label className="switch-label" style={{ marginTop: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={bgMusicDucking}
+                  onChange={(e) => setBgMusicDucking(e.target.checked)}
+                />
+                <span>{tr('کاهش هوشمند صدای موزیک هنگام صحبت گوینده (Auto Audio Ducking)', 'Auto Audio Ducking (soften music while speaking)')}</span>
+              </label>
+            </>
           )}
           <input
             ref={bgMusicInputRef}
@@ -1780,6 +1913,76 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             }}
           />
         </div>
+
+        {/* Offline Auto TTS Dubbing / Voiceover */}
+        {project.cues.length > 0 && (
+          <div className="trim-box">
+            <div className="progress-meta">
+              <span>
+                <Volume2 size={13} style={{ verticalAlign: 'middle' }} />{' '}
+                {tr('دوبله / گویندگی خودکار روی زیرنویس (Auto TTS Dubbing):', 'Auto TTS Voiceover / Dubbing:')}
+              </span>
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => {
+                  const sample = project.cues.find((c) => !c.hidden && c.text.trim())?.text || '';
+                  if (sample) speakCuePreviewWeb(sample, ttsDubLang);
+                }}
+              >
+                {tr('تست صدا', 'Test Voice')}
+              </button>
+            </div>
+            {hasNativeTts ? (
+              <>
+                <label className="switch-label" style={{ marginTop: 6 }}>
+                  <input
+                    type="checkbox"
+                    checked={ttsDubEnabled}
+                    disabled={burning}
+                    onChange={(e) => setTtsDubEnabled(e.target.checked)}
+                  />
+                  <span>{tr('ترکیب صدای گوینده آفلاین اندروید روی MP4 (صدای اصلی ویدیو خودکار کم می‌شود)', 'Bake offline Android TTS voiceover into MP4 (auto-ducks original voice)')}</span>
+                </label>
+                {ttsDubEnabled && (
+                  <div className="form-grid-2" style={{ marginTop: 8 }}>
+                    <label className="field">
+                      <span>{tr('زبان گوینده TTS', 'TTS Voice Language')}</span>
+                      <select value={ttsDubLang} onChange={(e) => setTtsDubLang(e.target.value)} disabled={burning}>
+                        <option value="fa">{tr('فارسی (fa-IR)', 'Persian (fa-IR)')}</option>
+                        <option value="en">{tr('انگلیسی (en-US)', 'English (en-US)')}</option>
+                        <option value="ar">{tr('عربی (ar)', 'Arabic (ar)')}</option>
+                        <option value="tr">{tr('ترکی (tr-TR)', 'Turkish (tr-TR)')}</option>
+                        <option value="de">{tr('آلمانی (de-DE)', 'German (de-DE)')}</option>
+                      </select>
+                    </label>
+                    <label className="range-field">
+                      <div>
+                        <span>{tr('سرعت خوانش گوینده', 'Speech Rate')}</span>
+                        <strong>{ttsDubRate.toFixed(2)}×</strong>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.8}
+                        max={1.35}
+                        step={0.05}
+                        value={ttsDubRate}
+                        onChange={(e) => setTtsDubRate(Number(e.target.value))}
+                      />
+                    </label>
+                  </div>
+                )}
+              </>
+            ) : (
+              <span className="muted-p" style={{ fontSize: 11.5 }}>
+                {tr(
+                  'دوبله آفلاین داخل MP4 با موتور Text-to-Speech بومی در نسخه اندروید فعال است؛ روی وب می‌توانید با دکمه «تست صدا» پیش‌نمایش بشنوید.',
+                  'Offline MP4 TTS dubbing runs natively on the Android app; use Test Voice above to preview on Web.'
+                )}
+              </span>
+            )}
+          </div>
+        )}
 
         {burning && (
           <div className="progress-box">
@@ -1843,6 +2046,73 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             {tr('ساخت کاور ریلز / تامبنیل یوتیوب', 'Reels Cover / Thumbnail Maker')}
           </button>
         </div>
+
+        {/* Fast Native FFmpeg Tools (MP3/WAV Audio Extraction + Fast Video Compressor) */}
+        {mediaBlob && !burning && (
+          <div className="trim-box" style={{ marginTop: 8 }}>
+            <div className="progress-meta">
+              <span>
+                <Zap size={13} style={{ verticalAlign: 'middle' }} />{' '}
+                {hasNativeFfmpeg
+                  ? tr('ابزار سریع FFmpeg بومی اندروید (استخراج MP3 و فشرده‌ساز ویدیو):', 'Fast Native Android FFmpeg Tools (MP3 & Compressor):')
+                  : tr('استخراج سریع صدای ویدیو (آفلاین):', 'Quick Offline Audio Extractor:')}
+              </span>
+              {ffBusy && <strong>{ffBusy}</strong>}
+            </div>
+            <div className="btn-row wrap" style={{ marginTop: 6 }}>
+              {(
+                [
+                  {
+                    mode: 'mp3' as NativeFfmpegToolMode,
+                    label: hasNativeFfmpeg ? tr('استخراج MP3 (FFmpeg)', 'Extract MP3 (FFmpeg)') : tr('استخراج فایل صوتی (WAV)', 'Extract Audio (WAV)'),
+                    show: true,
+                  },
+                  {
+                    mode: 'compress-720p' as NativeFfmpegToolMode,
+                    label: tr('فشرده‌سازی 720p (اینستاگرام)', 'Compress 720p (Instagram)'),
+                    show: hasNativeFfmpeg && project.isVideo,
+                  },
+                  {
+                    mode: 'compress-compact' as NativeFfmpegToolMode,
+                    label: tr('فشرده‌سازی کم‌حجم (تلگرام)', 'Compact Compress (Telegram)'),
+                    show: hasNativeFfmpeg && project.isVideo,
+                  },
+                ].filter((x) => x.show)
+              ).map((tool) => (
+                <button
+                  key={tool.mode}
+                  type="button"
+                  className="pill-btn"
+                  disabled={Boolean(ffBusy)}
+                  onClick={async () => {
+                    setFfBusy(tr('در حال پردازش...', 'Processing...'));
+                    try {
+                      const res = await runFastMediaTool(
+                        mediaBlob,
+                        project.fileName || `${safeBaseName}.mp4`,
+                        tool.mode,
+                        (pct) => setFfBusy(`${pct}%`)
+                      );
+                      flashSaved(
+                        tr(
+                          `فایل «${res.fileName}» (${(res.sizeBytes / 1048576).toFixed(1)} MB) آماده و ذخیره شد!`,
+                          `Saved "${res.fileName}" (${(res.sizeBytes / 1048576).toFixed(1)} MB)!`
+                        )
+                      );
+                    } catch (err) {
+                      setBurnError(err instanceof Error ? err.message : 'FFmpeg error');
+                    } finally {
+                      setFfBusy('');
+                    }
+                  }}
+                >
+                  <Zap size={12} />
+                  {tool.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Subtitle File Exports */}

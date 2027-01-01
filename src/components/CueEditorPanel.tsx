@@ -139,6 +139,8 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
     [qcReports]
   );
 
+  const cutCueCount = useMemo(() => cues.filter((c) => c.cutFromVideo).length, [cues]);
+
   const visibleCues = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return cues
@@ -433,6 +435,21 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
             </button>
           )}
 
+          {cutCueCount > 0 && (
+            <button
+              type="button"
+              className="pill-btn warn-pill active"
+              onClick={() => {
+                onChangeCues(cues.map((c) => (c.cutFromVideo ? { ...c, cutFromVideo: false } : c)), 'لغو برش‌های متنی');
+                flashNotice(tr('تمام علامت‌های برش از ویدیو پاک شد.', 'Cleared all cut-from-video markers.'));
+              }}
+              title={tr('کلیک برای لغو تمام برش‌های متنی (Descript Cut)', 'Click to clear all Cut-from-Video markers')}
+            >
+              <Scissors size={13} />
+              {tr(`برش از ویدیو (${cutCueCount} خط) ✕`, `Cut Scenes (${cutCueCount}) ✕`)}
+            </button>
+          )}
+
           {words && words.length > 0 && (
             <div className="seg-group" title={tr('بازچینی خودکار طول خطوط', 'Re-segment cue lengths')}>
               <button
@@ -713,7 +730,7 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
             return (
               <div
                 key={`${cue.id}-${index}`}
-                className={`cue-card ${isActive ? 'playing-now' : ''} ${isSelected ? 'selected' : ''} ${isChecked ? 'group-checked' : ''} ${cue.hidden ? 'cue-hidden' : ''}`}
+                className={`cue-card ${isActive ? 'playing-now' : ''} ${isSelected ? 'selected' : ''} ${isChecked ? 'group-checked' : ''} ${cue.hidden ? 'cue-hidden' : ''} ${cue.cutFromVideo ? 'cue-cut' : ''}`}
                 onClick={() => (groupMode ? toggleSelectId(cue.id) : onSelectCue(cue.id))}
               >
                 <div className="cue-card-head">
@@ -911,6 +928,18 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
                   >
                     {cue.hidden ? <EyeOff size={12} /> : <Eye size={12} />}
                     {cue.hidden ? tr('مخفی', 'Hidden') : tr('نمایش', 'Visible')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`micro-action ${cue.cutFromVideo ? 'danger active-chip' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      updateCueField(index, { cutFromVideo: !cue.cutFromVideo });
+                    }}
+                    title={tr('حذف این جمله/تپق از تصویر و صدای ویدیوی خروجی (سبک Descript)', 'Cut this sentence from exported video & audio (Descript-style)')}
+                  >
+                    <Scissors size={12} />
+                    {cue.cutFromVideo ? tr('قیچی از ویدیو ✓', 'Cut Scene ✓') : tr('قیچی ویدیو', 'Cut Scene')}
                   </button>
                   {style && (
                     <button

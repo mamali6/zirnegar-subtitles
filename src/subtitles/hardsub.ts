@@ -18,7 +18,7 @@ import {
 } from '../types';
 import { processAudioWithDenoiseAndSfx } from '../utils/audioFx';
 import {
-  computeJumpCutPlan,
+  computeUnifiedCutPlan,
   mapOutputTimeToSource,
   remapCuesForJumpCut,
   spliceAudioForJumpCut,
@@ -37,6 +37,10 @@ export interface HardsubRenderOptions {
   trimEndSec?: number;
   bgMusicBlob?: Blob | null;
   bgMusicVolume?: number;
+  bgMusicDucking?: boolean;
+  voiceVolume?: number;
+  ttsDubBuffer?: AudioBuffer | null;
+  ttsDubVolume?: number;
   jumpCutEnabled?: boolean;
   jumpCutThresholdSec?: number;
   exportSpeed?: number;
@@ -866,6 +870,31 @@ export function drawSubtitleOnCanvas(
   bgCanvas?: HTMLCanvasElement | null,
   progressRatio?: number
 ) {
+  // 0a) Blur / Cover Mask over old burned-in subtitles (drawn BEFORE new subtitles!)
+  if (style.blurMaskEnabled) {
+    const maskH = Math.max(24, Math.round(h * ((style.blurMaskHeightPct || 14) / 100)));
+    const maskBottom = Math.round(h * ((style.blurMaskYPct ?? 10) / 100));
+    const maskY = Math.max(0, Math.min(h - maskH, h - maskBottom - maskH));
+    const mode = style.blurMaskMode || 'blur';
+    const strength = Math.max(4, Math.min(32, style.blurMaskStrength || 16));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, maskY, w, maskH);
+    ctx.clip();
+    if (bgCanvas && mode !== 'solid') {
+      ctx.filter = `blur(${strength}px)`;
+      ctx.drawImage(bgCanvas, 0, 0, w, h);
+      ctx.filter = 'none';
+      ctx.fillStyle = mode === 'dark-blur' ? 'rgba(6, 10, 20, 0.56)' : 'rgba(10, 14, 24, 0.24)';
+      ctx.fillRect(0, maskY, w, maskH);
+    } else {
+      ctx.fillStyle = mode === 'solid' ? 'rgba(4, 7, 15, 0.94)' : 'rgba(10, 14, 24, 0.72)';
+      ctx.fillRect(0, maskY, w, maskH);
+    }
+    ctx.restore();
+  }
+
   // 0) Video Progress Bar Overlay (top or bottom edge)
   if (style.progressBarEnabled && typeof progressRatio === 'number' && Number.isFinite(progressRatio)) {
     const barH = Math.max(3, Math.round((style.progressBarHeightPx || 7) * (Math.min(w, h) / 720)));
@@ -929,7 +958,7 @@ export function drawSubtitleOnCanvas(
     ctx.restore();
   }
 
-  if (!cue || !cue.text.trim() || cue.hidden) return;
+  if (!cue || !cue.text.trim() || cue.hidden || cue.cutFromVideo) return;
 
   // Magic Split: apply separate Hook style preset for the first N seconds if enabled!
   const effectiveStyle: SubtitleStyleConfig =
@@ -1787,12 +1816,16 @@ async function burnSubtitlesWebCodecsMp4(
     }
     await preloadOverlayImage(options.style.logoDataUrl);
 
-    // Optional Auto Jump-Cut Silence Removal + Export Speed + Animated Outro CTA Card
+    // Optional Descript-style Text Cut + Auto Jump-Cut Silence Removal + Export Speed + Animated Outro CTA Card
     const speed = Math.max(0.75, Math.min(1.75, options.exportSpeed || 1));
-    const jcPlan = options.jumpCutEnabled
-      ? computeJumpCutPlan(cues, startSec, endSec, options.jumpCutThresholdSec || 0.65)
-      : null;
-    const useJumpCut = Boolean(jcPlan && jcPlan.savedSec >= 0.25 && jcPlan.segments.length > 0);
+    const jcPlan = computeUnifiedCutPlan(
+      cues,
+      startSec,
+      endSec,
+      Boolean(options.jumpCutEnabled),
+      options.jumpCutThresholdSec || 0.65
+    );
+    const useJumpCut = Boolean(jcPlan && jcPlan.savedSec >= 0.2 && jcPlan.segments.length > 0);
     const baseContentDur = useJumpCut && jcPlan ? jcPlan.outputDurationSec : clipDur;
     const contentOutDur = baseContentDur / speed;
     const outroDur = options.style.outroEnabled ? Math.max(1.5, Math.min(5, options.style.outroDurationSec || 2.5)) : 0;
@@ -1880,20 +1913,30 @@ async function burnSubtitlesWebCodecsMp4(
         baseAudio = tmpOff.createBuffer(audioCfg.channels, Math.max(1, Math.ceil(endSec * audioCfg.sampleRate)), audioCfg.sampleRate);
       }
 
+      const speechIntervals = cues
+        .filter((c) => !c.hidden && !c.cutFromVideo)
+        .map((c) => ({ start: c.start, end: c.end }));
+
       let processedAudio: AudioBuffer;
       if (useJumpCut && jcPlan) {
-        // First apply Denoise+SFX at 1x, splice out silence, then apply speed & outro silence padding
+        // First apply Denoise+SFX+TTS at 1x, splice out cut/silent regions, then apply speed & BG music ducking + outro padding
         const fullProc = await processAudioWithDenoiseAndSfx(baseAudio, {
           denoise: Boolean(options.style.voiceDenoise && decodedAudio),
           sfx: options.style.captionSfx || 'none',
           sfxVolume: options.style.sfxVolume ?? 0.35,
-          cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
+          cueStartTimesSec: speechIntervals.map((c) => c.start),
           trimStartSec: startSec,
           trimEndSec: endSec,
           targetSampleRate: audioCfg.sampleRate,
           targetChannels: audioCfg.channels,
+          voiceVolume: options.voiceVolume ?? 1,
+          ttsDubBuffer: options.ttsDubBuffer,
+          ttsDubVolume: options.ttsDubVolume ?? 1,
         });
         const spliced = spliceAudioForJumpCut(fullProc, jcPlan, startSec);
+        const remappedIntervals = renderCues
+          .filter((c) => !c.hidden && !c.cutFromVideo)
+          .map((c) => ({ start: c.start, end: c.end }));
         processedAudio = await processAudioWithDenoiseAndSfx(spliced, {
           denoise: false,
           sfx: 'none',
@@ -1903,8 +1946,11 @@ async function burnSubtitlesWebCodecsMp4(
           trimEndSec: spliced.duration,
           targetSampleRate: audioCfg.sampleRate,
           targetChannels: audioCfg.channels,
+          voiceVolume: 1,
           bgMusicBuffer,
           bgMusicVolume: options.bgMusicVolume ?? 0.18,
+          bgMusicDucking: options.bgMusicDucking ?? true,
+          speechIntervals: remappedIntervals,
           playbackRate: speed,
           appendSilenceSec: outroDur,
         });
@@ -1913,13 +1959,18 @@ async function burnSubtitlesWebCodecsMp4(
           denoise: Boolean(options.style.voiceDenoise && decodedAudio),
           sfx: options.style.captionSfx || 'none',
           sfxVolume: options.style.sfxVolume ?? 0.35,
-          cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
+          cueStartTimesSec: speechIntervals.map((c) => c.start),
           trimStartSec: startSec,
           trimEndSec: endSec,
           targetSampleRate: audioCfg.sampleRate,
           targetChannels: audioCfg.channels,
+          voiceVolume: options.voiceVolume ?? 1,
           bgMusicBuffer,
           bgMusicVolume: options.bgMusicVolume ?? 0.18,
+          bgMusicDucking: options.bgMusicDucking ?? true,
+          speechIntervals,
+          ttsDubBuffer: options.ttsDubBuffer,
+          ttsDubVolume: options.ttsDubVolume ?? 1,
           playbackRate: speed,
           appendSilenceSec: outroDur,
         });
@@ -2137,24 +2188,37 @@ export async function renderAudiogramToVideo(
     }
   }
 
-  const jcPlan = options.jumpCutEnabled
-    ? computeJumpCutPlan(cues, startSec, endSec, options.jumpCutThresholdSec || 0.65)
-    : null;
-  const useJumpCut = Boolean(jcPlan && jcPlan.savedSec >= 0.25 && jcPlan.segments.length > 0);
+  const jcPlan = computeUnifiedCutPlan(
+    cues,
+    startSec,
+    endSec,
+    Boolean(options.jumpCutEnabled),
+    options.jumpCutThresholdSec || 0.65
+  );
+  const useJumpCut = Boolean(jcPlan && jcPlan.savedSec >= 0.2 && jcPlan.segments.length > 0);
   const outDuration = useJumpCut && jcPlan ? jcPlan.outputDurationSec : clipDur;
   const renderCues = useJumpCut && jcPlan ? remapCuesForJumpCut(cues, jcPlan) : cues;
+
+  const speechIntervals = cues
+    .filter((c) => !c.hidden && !c.cutFromVideo)
+    .map((c) => ({ start: c.start, end: c.end }));
 
   let processedAudio = await processAudioWithDenoiseAndSfx(decodedAudio, {
     denoise: Boolean(options.style.voiceDenoise),
     sfx: options.style.captionSfx || 'none',
     sfxVolume: options.style.sfxVolume ?? 0.35,
-    cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
+    cueStartTimesSec: speechIntervals.map((c) => c.start),
     trimStartSec: startSec,
     trimEndSec: endSec,
     targetSampleRate: audioCfg.sampleRate,
     targetChannels: audioCfg.channels,
+    voiceVolume: options.voiceVolume ?? 1,
     bgMusicBuffer,
     bgMusicVolume: options.bgMusicVolume ?? 0.18,
+    bgMusicDucking: options.bgMusicDucking ?? true,
+    speechIntervals,
+    ttsDubBuffer: options.ttsDubBuffer,
+    ttsDubVolume: options.ttsDubVolume ?? 1,
   });
   if (useJumpCut && jcPlan) {
     processedAudio = spliceAudioForJumpCut(processedAudio, jcPlan, startSec);

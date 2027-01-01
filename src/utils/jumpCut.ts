@@ -32,7 +32,7 @@ export function computeJumpCutPlan(
   const origDur = clipEnd - clipStart;
 
   const active = cues
-    .filter((c) => !c.hidden && c.end > clipStart && c.start < clipEnd)
+    .filter((c) => !c.hidden && !c.cutFromVideo && c.end > clipStart && c.start < clipEnd)
     .map((c) => ({
       start: Math.max(clipStart, c.start - padSec),
       end: Math.min(clipEnd, c.end + padSec),
@@ -96,6 +96,83 @@ export function computeJumpCutPlan(
   return {
     segments,
     silenceGaps,
+    originalDurationSec: origDur,
+    outputDurationSec: outCursor,
+    savedSec: Math.max(0, origDur - outCursor),
+  };
+}
+
+/**
+ * Unified Descript-Style Text-Cut + Auto Jump-Cut planner!
+ * - If `jumpCutEnabled` is true: removes BOTH long silent gaps AND any cue marked `cutFromVideo: true`.
+ * - If `jumpCutEnabled` is false: keeps full video EXCEPT removes any cue explicitly marked `cutFromVideo: true`!
+ */
+export function computeUnifiedCutPlan(
+  cues: SubtitleCue[],
+  trimStartSec: number,
+  trimEndSec: number,
+  jumpCutEnabled: boolean,
+  minSilenceSec = 0.65
+): JumpCutPlan | null {
+  const hasManualCuts = cues.some((c) => c.cutFromVideo);
+  if (!jumpCutEnabled && !hasManualCuts) return null;
+
+  if (jumpCutEnabled) {
+    return computeJumpCutPlan(cues, trimStartSec, trimEndSec, minSilenceSec);
+  }
+
+  // Descript-style manual cue cuts only (keep everything except cues with cutFromVideo === true)
+  const clipStart = Math.max(0, trimStartSec);
+  const clipEnd = Math.max(clipStart + 0.2, trimEndSec);
+  const origDur = clipEnd - clipStart;
+
+  const cutRanges = cues
+    .filter((c) => c.cutFromVideo && c.end > clipStart && c.start < clipEnd)
+    .map((c) => ({
+      start: Math.max(clipStart, c.start),
+      end: Math.min(clipEnd, c.end),
+    }))
+    .sort((a, b) => a.start - b.start);
+
+  if (!cutRanges.length) return null;
+
+  const mergedCuts: Array<{ start: number; end: number }> = [cutRanges[0]];
+  for (let i = 1; i < cutRanges.length; i++) {
+    const prev = mergedCuts[mergedCuts.length - 1];
+    const cur = cutRanges[i];
+    if (cur.start <= prev.end + 0.06) prev.end = Math.max(prev.end, cur.end);
+    else mergedCuts.push({ ...cur });
+  }
+
+  const keptRaw: Array<{ start: number; end: number }> = [];
+  let cursor = clipStart;
+  for (const cut of mergedCuts) {
+    if (cut.start > cursor + 0.05) {
+      keptRaw.push({ start: cursor, end: cut.start });
+    }
+    cursor = Math.max(cursor, cut.end);
+  }
+  if (clipEnd > cursor + 0.05) {
+    keptRaw.push({ start: cursor, end: clipEnd });
+  }
+  if (!keptRaw.length) return null;
+
+  let outCursor = 0;
+  const segments: JumpCutSegment[] = keptRaw.map((seg) => {
+    const dur = Math.max(0.05, seg.end - seg.start);
+    const item: JumpCutSegment = {
+      srcStart: seg.start,
+      srcEnd: seg.end,
+      outStart: outCursor,
+      outEnd: outCursor + dur,
+    };
+    outCursor += dur;
+    return item;
+  });
+
+  return {
+    segments,
+    silenceGaps: mergedCuts,
     originalDurationSec: origDur,
     outputDurationSec: outCursor,
     savedSec: Math.max(0, origDur - outCursor),

@@ -22,6 +22,8 @@ export interface SubtitleCue {
   customYPos?: 'top' | 'bottom';
   /** Capzy-style per-cue hide toggle (keeps cue in SRT, hides in video) */
   hidden?: boolean;
+  /** Descript-style cut toggle (removes this cue's video & audio segment on export) */
+  cutFromVideo?: boolean;
   /** Capzy-style smart or manual emoji badge rendered with this cue */
   emoji?: string;
   /** Capzy-style emphasized / starred keyword inside this cue */
@@ -236,6 +238,12 @@ export interface SubtitleStyleConfig {
   outroDurationSec?: number; // 2 to 4 (default 2.5)
   outroTitle?: string;
   outroSubtitle?: string;
+  /** Blur / Cover Mask over existing burned-in subtitles (for translating foreign Reels) */
+  blurMaskEnabled?: boolean;
+  blurMaskYPct?: number; // 2 to 82 (distance from bottom %)
+  blurMaskHeightPct?: number; // 6 to 34 (% of video height)
+  blurMaskStrength?: number; // 6 to 30 px
+  blurMaskMode?: 'blur' | 'dark-blur' | 'solid';
 }
 
 export interface SubtitleProject {

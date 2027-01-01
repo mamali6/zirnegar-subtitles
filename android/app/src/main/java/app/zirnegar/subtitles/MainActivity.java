@@ -10,6 +10,8 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
@@ -25,21 +27,27 @@ import com.yausername.youtubedl_android.YoutubeDLRequest;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -54,14 +62,21 @@ public class MainActivity extends BridgeActivity {
     private volatile String activeDownloadJobId = null;
 
     private final ExecutorService ytdlExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService auxExecutor = Executors.newSingleThreadExecutor();
 
     private static class PendingStream {
         final OutputStream out;
         final String safeName;
+        final File tempFile;
 
         PendingStream(OutputStream out, String safeName) {
+            this(out, safeName, null);
+        }
+
+        PendingStream(OutputStream out, String safeName, File tempFile) {
             this.out = out;
             this.safeName = safeName;
+            this.tempFile = tempFile;
         }
     }
 
@@ -105,6 +120,7 @@ public class MainActivity extends BridgeActivity {
             }
         }
         ytdlExecutor.shutdownNow();
+        auxExecutor.shutdownNow();
         for (PendingStream ps : activeSaves.values()) {
             try {
                 ps.out.close();
@@ -126,6 +142,45 @@ public class MainActivity extends BridgeActivity {
         File dir = new File(getCacheDir(), "ytdl");
         if (!dir.exists()) dir.mkdirs();
         return dir;
+    }
+
+    private File getTtsCacheRoot() {
+        File dir = new File(getCacheDir(), "tts");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private File getFfWorkRoot() {
+        File dir = new File(getCacheDir(), "ffwork");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private int runBundledFfmpeg(List<String> args, StringBuilder errOut) throws Exception {
+        ensureYtDlpReady();
+        File binDir = new File(getApplicationInfo().nativeLibraryDir);
+        File ffmpegBin = new File(binDir, "libffmpeg.so");
+        File baseDir = new File(getNoBackupFilesDir(), "youtubedl-android");
+        File pkgs = new File(baseDir, "packages");
+        String ldPath = new File(pkgs, "ffmpeg/usr/lib").getAbsolutePath()
+                + ":" + new File(pkgs, "python/usr/lib").getAbsolutePath();
+
+        List<String> cmd = new ArrayList<>();
+        cmd.add(ffmpegBin.getAbsolutePath());
+        cmd.addAll(args);
+
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.environment().put("LD_LIBRARY_PATH", ldPath);
+        pb.environment().put("TMPDIR", getCacheDir().getAbsolutePath());
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (errOut.length() < 4000) errOut.append(line).append('\n');
+            }
+        }
+        return p.waitFor();
     }
 
     private void pruneOldDownloads() {
@@ -545,9 +600,12 @@ public class MainActivity extends BridgeActivity {
         public String readDownloadedFileChunk(String filePath, long offset, int length) {
             if (filePath == null || filePath.isEmpty() || length <= 0 || offset < 0) return "";
             try {
-                File root = getYtdlCacheRoot().getCanonicalFile();
+                File ytdlRoot = getYtdlCacheRoot().getCanonicalFile();
+                File ttsRoot = getTtsCacheRoot().getCanonicalFile();
                 File target = new File(filePath).getCanonicalFile();
-                if (!target.getPath().startsWith(root.getPath()) || !target.isFile()) return "";
+                boolean allowed = target.getPath().startsWith(ytdlRoot.getPath())
+                        || target.getPath().startsWith(ttsRoot.getPath());
+                if (!allowed || !target.isFile()) return "";
                 int clampedLen = Math.min(length, 2 * 1024 * 1024);
                 try (RandomAccessFile raf = new RandomAccessFile(target, "r")) {
                     if (offset >= raf.length()) return "";
@@ -565,13 +623,17 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void deleteDownloadedFile(String filePath) {
             if (filePath == null || filePath.isEmpty()) return;
-            ytdlExecutor.execute(() -> {
+            auxExecutor.execute(() -> {
                 try {
-                    File root = getYtdlCacheRoot().getCanonicalFile();
+                    File ytdlRoot = getYtdlCacheRoot().getCanonicalFile();
+                    File ttsRoot = getTtsCacheRoot().getCanonicalFile();
                     File target = new File(filePath).getCanonicalFile();
-                    if (!target.getPath().startsWith(root.getPath())) return;
+                    File matchedRoot = target.getPath().startsWith(ytdlRoot.getPath())
+                            ? ytdlRoot
+                            : target.getPath().startsWith(ttsRoot.getPath()) ? ttsRoot : null;
+                    if (matchedRoot == null) return;
                     File parent = target.getParentFile();
-                    if (parent != null && !parent.equals(root) && parent.getPath().startsWith(root.getPath())) {
+                    if (parent != null && !parent.equals(matchedRoot) && parent.getPath().startsWith(matchedRoot.getPath())) {
                         deleteRecursively(parent);
                     } else {
                         deleteRecursively(target);
@@ -579,6 +641,309 @@ public class MainActivity extends BridgeActivity {
                 } catch (Exception ignored) {
                 }
             });
+        }
+
+        @JavascriptInterface
+        public boolean hasNativeTts() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean hasNativeFfmpeg() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String synthesizeTtsCues(String cuesJson, String langTag, float speechRate) {
+            final String jobId = "tts_" + UUID.randomUUID().toString().substring(0, 8);
+            auxExecutor.execute(() -> {
+                File jobDir = new File(getTtsCacheRoot(), jobId);
+                if (!jobDir.exists()) jobDir.mkdirs();
+                final TextToSpeech[] ttsHolder = new TextToSpeech[1];
+                try {
+                    JSONArray cues = new JSONArray(cuesJson);
+                    final CountDownLatch initLatch = new CountDownLatch(1);
+                    final AtomicBoolean initOk = new AtomicBoolean(false);
+
+                    runOnUiThread(() -> ttsHolder[0] = new TextToSpeech(getApplicationContext(), status -> {
+                        initOk.set(status == TextToSpeech.SUCCESS);
+                        initLatch.countDown();
+                    }));
+
+                    if (!initLatch.await(8, TimeUnit.SECONDS) || !initOk.get() || ttsHolder[0] == null) {
+                        throw new RuntimeException("موتور Text-to-Speech اندروید آماده نشد.");
+                    }
+
+                    TextToSpeech tts = ttsHolder[0];
+                    Locale locale = Locale.forLanguageTag(langTag != null && !langTag.isEmpty() ? langTag : "fa-IR");
+                    int langRes = tts.setLanguage(locale);
+                    if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        String base = locale.getLanguage();
+                        langRes = tts.setLanguage(new Locale(base));
+                    }
+                    if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        throw new RuntimeException("بسته صوتی زبان «" + langTag + "» در تنظیمات Text-to-Speech گوشی نصب نیست (Settings → Text-to-Speech).");
+                    }
+
+                    tts.setSpeechRate(Math.max(0.6f, Math.min(1.6f, speechRate)));
+                    JSONArray outItems = new JSONArray();
+                    int total = cues.length();
+
+                    for (int i = 0; i < total; i++) {
+                        JSONObject c = cues.getJSONObject(i);
+                        int id = c.getInt("id");
+                        double start = c.getDouble("start");
+                        double end = c.getDouble("end");
+                        String text = c.optString("text", "").trim();
+                        if (text.isEmpty()) continue;
+
+                        File wavFile = new File(jobDir, "cue_" + id + ".wav");
+                        final String uttId = jobId + "_" + id;
+                        final CountDownLatch uttLatch = new CountDownLatch(1);
+
+                        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                            @Override
+                            public void onStart(String utteranceId) {
+                            }
+
+                            @Override
+                            public void onDone(String utteranceId) {
+                                if (uttId.equals(utteranceId)) uttLatch.countDown();
+                            }
+
+                            @Override
+                            public void onError(String utteranceId) {
+                                if (uttId.equals(utteranceId)) uttLatch.countDown();
+                            }
+                        });
+
+                        Bundle params = new Bundle();
+                        params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, uttId);
+                        tts.synthesizeToFile(text, params, wavFile, uttId);
+                        uttLatch.await(14, TimeUnit.SECONDS);
+
+                        if (wavFile.exists() && wavFile.length() > 44) {
+                            JSONObject item = new JSONObject();
+                            item.put("id", id);
+                            item.put("start", start);
+                            item.put("end", end);
+                            item.put("filePath", wavFile.getAbsolutePath());
+                            item.put("sizeBytes", wavFile.length());
+                            outItems.put(item);
+                        }
+
+                        JSONObject prog = new JSONObject();
+                        prog.put("type", "progress");
+                        prog.put("jobId", jobId);
+                        prog.put("done", i + 1);
+                        prog.put("total", total);
+                        dispatchJsEvent("zirnegar-tts-event", prog);
+                    }
+
+                    JSONObject doneEv = new JSONObject();
+                    doneEv.put("type", "done");
+                    doneEv.put("jobId", jobId);
+                    doneEv.put("dirPath", jobDir.getAbsolutePath());
+                    doneEv.put("items", outItems);
+                    dispatchJsEvent("zirnegar-tts-event", doneEv);
+                } catch (Exception e) {
+                    deleteRecursively(jobDir);
+                    try {
+                        JSONObject errEv = new JSONObject();
+                        errEv.put("type", "error");
+                        errEv.put("jobId", jobId);
+                        errEv.put("message", e.getMessage() != null ? e.getMessage() : "TTS synthesis failed");
+                        dispatchJsEvent("zirnegar-tts-event", errEv);
+                    } catch (Exception ignored) {
+                    }
+                } finally {
+                    if (ttsHolder[0] != null) {
+                        try {
+                            ttsHolder[0].stop();
+                            ttsHolder[0].shutdown();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            });
+            return jobId;
+        }
+
+        @JavascriptInterface
+        public String startTempUpload(String ext) {
+            try {
+                String cleanExt = (ext == null || ext.trim().isEmpty()) ? "mp4" : ext.replaceAll("[^a-zA-Z0-9]", "");
+                if (cleanExt.isEmpty()) cleanExt = "mp4";
+                String token = "ff_" + UUID.randomUUID().toString().substring(0, 8);
+                File jobDir = new File(getFfWorkRoot(), token);
+                if (!jobDir.exists()) jobDir.mkdirs();
+                File inFile = new File(jobDir, "input." + cleanExt);
+                OutputStream os = new FileOutputStream(inFile);
+                activeSaves.put(token, new PendingStream(os, inFile.getName(), inFile));
+                return token;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean runNativeFfmpegTool(String token, String toolMode, String outputFileName) {
+            PendingStream ps = activeSaves.remove(token);
+            if (ps == null || ps.tempFile == null) return false;
+            try {
+                ps.out.flush();
+                ps.out.close();
+            } catch (Exception ignored) {
+            }
+
+            final File inFile = ps.tempFile;
+            final File jobDir = inFile.getParentFile();
+            final String mode = toolMode != null ? toolMode.trim().toLowerCase(Locale.ROOT) : "mp3";
+            final String safeOutBase = (outputFileName == null || outputFileName.trim().isEmpty())
+                    ? "zirnegar-output"
+                    : outputFileName.replaceAll("[\\\\/:*?\"<>|]", "_").replaceFirst("\\.[^.]+$", "");
+
+            auxExecutor.execute(() -> {
+                try {
+                    String outExt = "mp4";
+                    String outMime = "video/mp4";
+                    File outFile;
+                    StringBuilder logs = new StringBuilder();
+                    int code;
+
+                    if ("mp3".equals(mode)) {
+                        outExt = "mp3";
+                        outMime = "audio/mpeg";
+                        outFile = new File(jobDir, "out.mp3");
+                        List<String> args = new ArrayList<>();
+                        args.add("-y");
+                        args.add("-i");
+                        args.add(inFile.getAbsolutePath());
+                        args.add("-vn");
+                        args.add("-c:a");
+                        args.add("libmp3lame");
+                        args.add("-q:a");
+                        args.add("2");
+                        args.add(outFile.getAbsolutePath());
+                        code = runBundledFfmpeg(args, logs);
+                        if (code != 0 || !outFile.exists() || outFile.length() == 0) {
+                            // Automatic fallback to universal AAC M4A if libmp3lame unavailable
+                            outExt = "m4a";
+                            outMime = "audio/mp4";
+                            outFile = new File(jobDir, "out.m4a");
+                            List<String> fb = new ArrayList<>();
+                            fb.add("-y");
+                            fb.add("-i");
+                            fb.add(inFile.getAbsolutePath());
+                            fb.add("-vn");
+                            fb.add("-c:a");
+                            fb.add("aac");
+                            fb.add("-b:a");
+                            fb.add("192k");
+                            fb.add(outFile.getAbsolutePath());
+                            code = runBundledFfmpeg(fb, logs);
+                        }
+                    } else if ("m4a".equals(mode)) {
+                        outExt = "m4a";
+                        outMime = "audio/mp4";
+                        outFile = new File(jobDir, "out.m4a");
+                        List<String> args = new ArrayList<>();
+                        args.add("-y");
+                        args.add("-i");
+                        args.add(inFile.getAbsolutePath());
+                        args.add("-vn");
+                        args.add("-c:a");
+                        args.add("aac");
+                        args.add("-b:a");
+                        args.add("192k");
+                        args.add(outFile.getAbsolutePath());
+                        code = runBundledFfmpeg(args, logs);
+                    } else {
+                        boolean compact = "compress-compact".equals(mode);
+                        outFile = new File(jobDir, "out.mp4");
+                        List<String> args = new ArrayList<>();
+                        args.add("-y");
+                        args.add("-i");
+                        args.add(inFile.getAbsolutePath());
+                        args.add("-vf");
+                        args.add(compact ? "scale='min(854,iw)':-2" : "scale='min(1280,iw)':-2");
+                        args.add("-c:v");
+                        args.add("libx264");
+                        args.add("-preset");
+                        args.add("veryfast");
+                        args.add("-crf");
+                        args.add(compact ? "29" : "25");
+                        args.add("-c:a");
+                        args.add("aac");
+                        args.add("-b:a");
+                        args.add(compact ? "96k" : "128k");
+                        args.add("-movflags");
+                        args.add("+faststart");
+                        args.add(outFile.getAbsolutePath());
+                        code = runBundledFfmpeg(args, logs);
+                        if (code != 0 || !outFile.exists() || outFile.length() == 0) {
+                            List<String> fb = new ArrayList<>();
+                            fb.add("-y");
+                            fb.add("-i");
+                            fb.add(inFile.getAbsolutePath());
+                            fb.add("-vf");
+                            fb.add(compact ? "scale='min(854,iw)':-2" : "scale='min(1280,iw)':-2");
+                            fb.add("-c:v");
+                            fb.add("mpeg4");
+                            fb.add("-q:v");
+                            fb.add(compact ? "7" : "5");
+                            fb.add("-c:a");
+                            fb.add("aac");
+                            fb.add("-b:a");
+                            fb.add("128k");
+                            fb.add(outFile.getAbsolutePath());
+                            code = runBundledFfmpeg(fb, logs);
+                        }
+                    }
+
+                    if (code != 0 || !outFile.exists() || outFile.length() == 0) {
+                        throw new RuntimeException("FFmpeg failed (code " + code + ")");
+                    }
+
+                    String finalName = safeOutBase + "." + outExt;
+                    try (FileInputStream fis = new FileInputStream(outFile);
+                         OutputStream dst = openDownloadStream(finalName, outMime)) {
+                        if (dst == null) throw new RuntimeException("Could not open Downloads folder");
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = fis.read(buf)) != -1) {
+                            dst.write(buf, 0, n);
+                        }
+                        dst.flush();
+                    }
+
+                    long finalBytes = outFile.length();
+                    runOnUiThread(() -> Toast.makeText(
+                            MainActivity.this,
+                            "ذخیره شد در Downloads/Zirnegar/" + finalName,
+                            Toast.LENGTH_LONG
+                    ).show());
+
+                    JSONObject ev = new JSONObject();
+                    ev.put("type", "done");
+                    ev.put("token", token);
+                    ev.put("fileName", finalName);
+                    ev.put("sizeBytes", finalBytes);
+                    dispatchJsEvent("zirnegar-ffmpeg-event", ev);
+                } catch (Exception e) {
+                    try {
+                        JSONObject ev = new JSONObject();
+                        ev.put("type", "error");
+                        ev.put("token", token);
+                        ev.put("message", e.getMessage() != null ? e.getMessage() : "FFmpeg error");
+                        dispatchJsEvent("zirnegar-ffmpeg-event", ev);
+                    } catch (Exception ignored) {
+                    }
+                } finally {
+                    deleteRecursively(jobDir);
+                }
+            });
+            return true;
         }
 
         @JavascriptInterface

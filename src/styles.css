@@ -2899,3 +2899,24 @@ button:disabled {
   font-family: inherit;
   color: var(--text);
 }
+
+/* Live Blur Mask over old burned-in subtitles */
+.live-blur-mask-bar {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  border-top: 1px dashed rgba(255, 255, 255, 0.25);
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.25);
+}
+
+/* Descript-style Cut-from-Video Cue styling */
+.cue-card.cue-cut {
+  opacity: 0.52;
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.cue-card.cue-cut .cue-textarea {
+  text-decoration: line-through;
+  color: var(--danger);
+}

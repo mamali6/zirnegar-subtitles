@@ -11,6 +11,11 @@ export interface ZirnegarAndroidBridge {
   readDownloadedFileChunk?: (filePath: string, offset: number, length: number) => string;
   deleteDownloadedFile?: (filePath: string) => void;
   updateYtDlpEngine?: () => void;
+  hasNativeTts?: () => boolean;
+  synthesizeTtsCues?: (cuesJson: string, langTag: string, speechRate: number) => string;
+  hasNativeFfmpeg?: () => boolean;
+  startTempUpload?: (ext: string) => string;
+  runNativeFfmpegTool?: (token: string, toolMode: string, outputFileName: string) => boolean;
 }
 
 export function getAndroidBridge(): ZirnegarAndroidBridge | null {

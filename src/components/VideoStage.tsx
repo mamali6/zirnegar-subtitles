@@ -30,7 +30,7 @@ import {
   getCachedOverlayImage,
   preloadOverlayImage,
 } from '../subtitles/hardsub';
-import { computeJumpCutPlan } from '../utils/jumpCut';
+import { computeUnifiedCutPlan } from '../utils/jumpCut';
 import { playCaptionSfxPreview } from '../utils/audioFx';
 import { extractWaveformPeaks } from '../utils/waveform';
 import { useI18n } from '../i18n';
@@ -188,23 +188,25 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     return Math.max(10, lastEnd);
   }, [duration, cues]);
 
-  const jumpCutPlan = useMemo(() => {
-    if (!jumpCutEnabled && !jumpCutPreviewSkip) return null;
-    const end = trimEndSec > 0 ? trimEndSec : effectiveDuration;
-    return computeJumpCutPlan(cues, trimStartSec, end, jumpCutThresholdSec);
-  }, [cues, effectiveDuration, jumpCutEnabled, jumpCutPreviewSkip, jumpCutThresholdSec, trimEndSec, trimStartSec]);
+  const hasManualCuts = useMemo(() => cues.some((c) => c.cutFromVideo), [cues]);
 
-  // Live Jump-Cut silence skip during playback
+  const jumpCutPlan = useMemo(() => {
+    if (!jumpCutEnabled && !jumpCutPreviewSkip && !hasManualCuts) return null;
+    const end = trimEndSec > 0 ? trimEndSec : effectiveDuration;
+    return computeUnifiedCutPlan(cues, trimStartSec, end, jumpCutEnabled || jumpCutPreviewSkip, jumpCutThresholdSec);
+  }, [cues, effectiveDuration, hasManualCuts, jumpCutEnabled, jumpCutPreviewSkip, jumpCutThresholdSec, trimEndSec, trimStartSec]);
+
+  // Live Jump-Cut & Descript Cut-from-Video skip during playback
   useEffect(() => {
     const vid = videoRef.current;
-    if (!vid || !playing || !jumpCutPlan || (!jumpCutPreviewSkip && !jumpCutEnabled)) return;
+    if (!vid || !playing || !jumpCutPlan) return;
     for (const gap of jumpCutPlan.silenceGaps) {
       if (currentTime >= gap.start + 0.04 && currentTime < gap.end - 0.05) {
         vid.currentTime = gap.end;
         break;
       }
     }
-  }, [currentTime, jumpCutEnabled, jumpCutPlan, jumpCutPreviewSkip, playing, videoRef]);
+  }, [currentTime, jumpCutPlan, playing, videoRef]);
 
   const liveZoomScale = useMemo(
     () => (isVideo ? computeDynamicZoomScale(currentTime, cues, style) : 1),
@@ -284,7 +286,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             const coverImg = style.audiogramBgDataUrl ? getCachedOverlayImage(style.audiogramBgDataUrl) : null;
             drawAudiogramFrame(ctx, drawW, drawH, t, bars, style, projectTitle, coverImg);
           }
-          drawSubtitleOnCanvas(ctx, drawW, drawH, cueToShow, t, style, nextCue, null, t / Math.max(0.1, effectiveDuration));
+          drawSubtitleOnCanvas(
+            ctx,
+            drawW,
+            drawH,
+            cueToShow,
+            t,
+            // Blur mask is rendered live via GPU backdrop-filter overlay directly over <video> below
+            style.blurMaskEnabled ? { ...style, blurMaskEnabled: false } : style,
+            nextCue,
+            null,
+            t / Math.max(0.1, effectiveDuration)
+          );
           ctx.restore();
         }
       }
@@ -433,6 +446,36 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               {tr('اتصال فایل ویدیو', 'Attach Video')}
             </button>
           </div>
+        )}
+
+        {/* Live GPU Blur Mask over existing hardsubs (exact WYSIWYG match with MP4 export) */}
+        {style.blurMaskEnabled && videoBoxCss && (
+          <div
+            className="live-blur-mask-bar"
+            style={{
+              left: videoBoxCss.left,
+              width: videoBoxCss.width,
+              bottom:
+                Math.max(0, (overlayCanvasRef.current?.getBoundingClientRect().height || 0) - (videoBoxCss.top + videoBoxCss.height)) +
+                Math.round(videoBoxCss.height * ((style.blurMaskYPct ?? 10) / 100)),
+              height: Math.round(videoBoxCss.height * ((style.blurMaskHeightPct || 14) / 100)),
+              backdropFilter:
+                (style.blurMaskMode || 'blur') === 'solid'
+                  ? 'none'
+                  : `blur(${style.blurMaskStrength || 16}px)`,
+              WebkitBackdropFilter:
+                (style.blurMaskMode || 'blur') === 'solid'
+                  ? 'none'
+                  : `blur(${style.blurMaskStrength || 16}px)`,
+              background:
+                (style.blurMaskMode || 'blur') === 'solid'
+                  ? 'rgba(4, 7, 15, 0.94)'
+                  : (style.blurMaskMode || 'blur') === 'dark-blur'
+                    ? 'rgba(6, 10, 20, 0.56)'
+                    : 'rgba(10, 14, 24, 0.22)',
+            }}
+            aria-hidden="true"
+          />
         )}
 
         <canvas

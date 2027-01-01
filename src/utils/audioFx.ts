@@ -103,8 +103,13 @@ export async function processAudioWithDenoiseAndSfx(
     trimEndSec: number;
     targetSampleRate?: number;
     targetChannels?: number;
+    voiceVolume?: number; // 0 (mute) to 1.5 (boost), default 1
     bgMusicBuffer?: AudioBuffer | null;
     bgMusicVolume?: number;
+    bgMusicDucking?: boolean;
+    speechIntervals?: Array<{ start: number; end: number }>;
+    ttsDubBuffer?: AudioBuffer | null;
+    ttsDubVolume?: number;
     playbackRate?: number;
     appendSilenceSec?: number;
   }
@@ -112,6 +117,7 @@ export async function processAudioWithDenoiseAndSfx(
   const sr = options.targetSampleRate || input.sampleRate || 48000;
   const chCount = options.targetChannels || Math.min(2, Math.max(1, input.numberOfChannels));
   const rate = Math.max(0.5, Math.min(2.0, options.playbackRate || 1));
+  const voiceVol = Math.max(0, Math.min(1.6, options.voiceVolume ?? 1));
   const clipStart = Math.max(0, Math.min(input.duration, options.trimStartSec));
   const clipEnd = Math.max(clipStart + 0.05, Math.min(input.duration, options.trimEndSec));
   const clipDur = Math.max(0.05, clipEnd - clipStart);
@@ -125,6 +131,9 @@ export async function processAudioWithDenoiseAndSfx(
   const srcNode = off.createBufferSource();
   srcNode.buffer = input;
   srcNode.playbackRate.value = rate;
+
+  const voiceGain = off.createGain();
+  voiceGain.gain.value = options.ttsDubBuffer ? Math.min(voiceVol, 0.22) : voiceVol;
 
   if (options.denoise) {
     const hpf = off.createBiquadFilter();
@@ -154,9 +163,11 @@ export async function processAudioWithDenoiseAndSfx(
     hpf.connect(lpf);
     lpf.connect(eq);
     eq.connect(comp);
-    comp.connect(off.destination);
+    comp.connect(voiceGain);
+    voiceGain.connect(off.destination);
   } else {
-    srcNode.connect(off.destination);
+    srcNode.connect(voiceGain);
+    voiceGain.connect(off.destination);
   }
 
   srcNode.start(0, clipStart, clipDur);
@@ -213,22 +224,64 @@ export async function processAudioWithDenoiseAndSfx(
     }
   }
 
-  // Mix optional offline Background Music (looped + gentle fade-in/out under voice)
+  // Mix optional offline TTS Voiceover / Dubbing buffer
+  if (options.ttsDubBuffer && options.ttsDubBuffer.length > 0) {
+    const dubVol = Math.max(0.2, Math.min(1.5, options.ttsDubVolume ?? 1.0));
+    const dubBuf = options.ttsDubBuffer;
+    const dubRatio = dubBuf.sampleRate / sr;
+    for (let ch = 0; ch < chCount; ch++) {
+      const dst = rendered.getChannelData(ch);
+      const src = dubBuf.getChannelData(Math.min(ch, dubBuf.numberOfChannels - 1));
+      const srcLen = src.length;
+      for (let i = 0; i < length; i++) {
+        const idx = Math.floor(i * dubRatio);
+        if (idx >= srcLen) break;
+        dst[i] = Math.max(-1, Math.min(1, dst[i] + src[idx] * dubVol));
+      }
+    }
+  }
+
+  // Mix optional offline Background Music (looped + gentle fade-in/out + optional Auto Audio Ducking!)
   if (options.bgMusicBuffer && options.bgMusicBuffer.length > 0) {
     const bgVol = Math.max(0.02, Math.min(0.85, options.bgMusicVolume ?? 0.18));
     const bgBuf = options.bgMusicBuffer;
     const bgRatio = bgBuf.sampleRate / sr;
     const fadeSamples = Math.min(Math.floor(sr * 1.2), Math.floor(length / 4));
+    const useDucking = Boolean(options.bgMusicDucking && options.speechIntervals && options.speechIntervals.length > 0);
+
+    // Precompute smooth ducking gain envelope per 20ms block (~50 Hz control rate)
+    const blockLen = Math.max(1, Math.floor(sr * 0.02));
+    const numBlocks = Math.ceil(length / blockLen);
+    const duckEnv = new Float32Array(numBlocks);
+    if (useDucking && options.speechIntervals) {
+      const intervals = options.speechIntervals.map((iv) => ({
+        start: (iv.start - options.trimStartSec) / rate,
+        end: (iv.end - options.trimStartSec) / rate,
+      }));
+      let curGain = 1.0;
+      for (let b = 0; b < numBlocks; b++) {
+        const tSec = (b * blockLen) / sr;
+        const speaking = intervals.some((iv) => tSec >= iv.start - 0.12 && tSec <= iv.end + 0.12);
+        const target = speaking ? 0.34 : 1.0;
+        // Fast attack (duck down quickly), gentle release (swell back smoothly)
+        const coeff = target < curGain ? 0.28 : 0.08;
+        curGain += (target - curGain) * coeff;
+        duckEnv[b] = curGain;
+      }
+    } else {
+      duckEnv.fill(1.0);
+    }
+
     for (let ch = 0; ch < chCount; ch++) {
       const dst = rendered.getChannelData(ch);
       const src = bgBuf.getChannelData(Math.min(ch, bgBuf.numberOfChannels - 1));
       const srcLen = src.length;
       for (let i = 0; i < length; i++) {
         const bgIdx = Math.floor(i * bgRatio) % srcLen;
-        let env = 1;
+        let env = duckEnv[Math.min(numBlocks - 1, Math.floor(i / blockLen))];
         if (fadeSamples > 0) {
-          if (i < fadeSamples) env = i / fadeSamples;
-          else if (i > length - fadeSamples) env = (length - i) / fadeSamples;
+          if (i < fadeSamples) env *= i / fadeSamples;
+          else if (i > length - fadeSamples) env *= (length - i) / fadeSamples;
         }
         dst[i] = Math.max(-1, Math.min(1, dst[i] + src[bgIdx] * bgVol * env));
       }
@@ -236,4 +289,45 @@ export async function processAudioWithDenoiseAndSfx(
   }
 
   return rendered;
+}
+
+/**
+ * Encodes an AudioBuffer to a standard 16-bit PCM WAV Blob (for instant offline audio extraction on Web & Android).
+ */
+export function encodeAudioBufferToWavBlob(buffer: AudioBuffer): Blob {
+  const numCh = Math.min(2, buffer.numberOfChannels);
+  const sr = buffer.sampleRate;
+  const numFrames = buffer.length;
+  const bytesPerSample = 2;
+  const blockAlign = numCh * bytesPerSample;
+  const dataBytes = numFrames * blockAlign;
+  const ab = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(ab);
+
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numCh, true);
+  view.setUint32(24, sr, true);
+  view.setUint32(28, sr * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  let offset = 44;
+  for (let i = 0; i < numFrames; i++) {
+    for (let ch = 0; ch < numCh; ch++) {
+      const sample = Math.max(-1, Math.min(1, buffer.getChannelData(ch)[i]));
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return new Blob([ab], { type: 'audio/wav' });
 }
