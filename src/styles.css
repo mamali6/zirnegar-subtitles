@@ -93,9 +93,11 @@
   --shadow-lg: 0 20px 48px rgba(15, 23, 42, 0.16);
   --radius: 14px;
   --radius-sm: 10px;
+  color-scheme: light;
 }
 
 [data-theme='dark'] {
+  color-scheme: dark;
   --bg: #0b101b;
   --surface: #131b2c;
   --surface-2: #192338;
@@ -142,6 +144,40 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+textarea {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.field select,
+.field input[type='text'],
+.field input[type='url'],
+.field input[type='number'],
+.field textarea {
+  width: 100%;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  outline: none;
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 92px;
+}
+
+.field select:focus,
+.field input[type='text']:focus,
+.field input[type='url']:focus,
+.field input[type='number']:focus,
+.field textarea:focus {
+  border-color: var(--accent);
 }
 
 button {

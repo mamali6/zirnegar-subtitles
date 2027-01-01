@@ -53,11 +53,25 @@ export const TeleprompterModal: React.FC<TeleprompterModalProps> = ({ onRecorded
         await videoRef.current.play().catch(() => {});
       }
     } catch (err) {
-      setCamError(
-        err instanceof Error
-          ? err.message
-          : tr('دسترسی به دوربین یا میکروفون داده نشد.', 'Camera or microphone permission was denied.')
-      );
+      const raw = err instanceof Error ? err.message : '';
+      const low = raw.toLowerCase();
+      if (low.includes('not found') || low.includes('notfound') || low.includes('device')) {
+        setCamError(
+          tr(
+            'دوربین یا میکروفون روی این دستگاه پیدا نشد (برای ضبط، وب‌کم یا گوشی اندروید لازم است).',
+            'No camera or microphone found on this device.'
+          )
+        );
+      } else if (low.includes('denied') || low.includes('permission') || low.includes('notallowed')) {
+        setCamError(
+          tr(
+            'دسترسی به دوربین یا میکروفون رد شد. از تنظیمات مرورگر/اپ اجازه دسترسی بدهید.',
+            'Camera or microphone permission was denied. Please allow access in settings.'
+          )
+        );
+      } else {
+        setCamError(raw || tr('خطا در باز کردن دوربین.', 'Could not start camera.'));
+      }
     }
   };
 
