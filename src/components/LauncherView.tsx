@@ -4,6 +4,7 @@ import {
   Captions,
   ClipboardPaste,
   Clock,
+  Copy,
   Download,
   FileText,
   Film,
@@ -66,7 +67,10 @@ interface LauncherViewProps {
   onImportSubtitleFile: (subFile: File, optionalMediaFile?: File) => void;
   onCreateManualVideoProject: (mediaFile: File) => void;
   onOpenProject: (project: SubtitleProject) => void;
+  onDuplicateProject: (project: SubtitleProject) => void;
   onDeleteProject: (id: string) => void;
+  onExportBackup: () => void;
+  onImportBackup: (file: File) => void;
   onOpenModels: () => void;
   onOpenTeleprompter: () => void;
 }
@@ -104,7 +108,10 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
   onImportSubtitleFile,
   onCreateManualVideoProject,
   onOpenProject,
+  onDuplicateProject,
   onDeleteProject,
+  onExportBackup,
+  onImportBackup,
   onOpenModels,
   onOpenTeleprompter,
 }) => {
@@ -130,6 +137,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
   const manualVideoRef = useRef<HTMLInputElement | null>(null);
   const subInputRef = useRef<HTMLInputElement | null>(null);
   const pairVideoRef = useRef<HTMLInputElement | null>(null);
+  const backupImportRef = useRef<HTMLInputElement | null>(null);
 
   const isBusy = Boolean(busyStage);
   const extractedLink = useMemo(() => extractUrlFromText(linkUrl), [linkUrl]);
@@ -740,6 +748,39 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
           <option value="oldest">{tr('قدیمی‌ترین', 'Oldest')}</option>
           <option value="cues">{tr('بیشترین خط زیرنویس', 'Most Cues')}</option>
         </select>
+
+        <div className="btn-row" style={{ gap: 6 }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            disabled={projects.length === 0}
+            onClick={onExportBackup}
+            title={tr('پشتیبان‌گیری از تمام پروژه‌ها (JSON)', 'Backup all projects as JSON')}
+          >
+            <Download size={14} />
+            {tr('بکاپ پروژه‌ها', 'Backup')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            onClick={() => backupImportRef.current?.click()}
+            title={tr('بازیابی پروژه‌ها از فایل بکاپ JSON', 'Restore projects from JSON backup')}
+          >
+            <Upload size={14} />
+            {tr('بازیابی', 'Restore')}
+          </button>
+          <input
+            ref={backupImportRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onImportBackup(f);
+              e.target.value = '';
+            }}
+          />
+        </div>
       </div>
 
       {visibleProjects.length === 0 ? (
@@ -767,19 +808,32 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                         ? tr('🎬 ویدیو', '🎬 Video')
                         : tr('📝 زیرنویس', '📝 Subtitles')}
                 </span>
-                <button
-                  type="button"
-                  className="icon-btn-xs"
-                  title={tr('حذف پروژه', 'Delete Project')}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (window.confirm(tr(`پروژه «${p.title}» حذف شود؟`, `Delete project "${p.title}"?`))) {
-                      onDeleteProject(p.id);
-                    }
-                  }}
-                >
-                  <Trash2 size={15} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    className="icon-btn-xs"
+                    title={tr('کپی کردن پروژه (برای ساخت نسخه 9:16 و 16:9 جداگانه)', 'Duplicate project')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDuplicateProject(p);
+                    }}
+                  >
+                    <Copy size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn-xs"
+                    title={tr('حذف پروژه', 'Delete Project')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (window.confirm(tr(`پروژه «${p.title}» حذف شود؟`, `Delete project "${p.title}"?`))) {
+                        onDeleteProject(p.id);
+                      }
+                    }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               </div>
 
               <h3 className="note-card-title">{p.title}</h3>

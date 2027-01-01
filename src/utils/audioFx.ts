@@ -105,19 +105,26 @@ export async function processAudioWithDenoiseAndSfx(
     targetChannels?: number;
     bgMusicBuffer?: AudioBuffer | null;
     bgMusicVolume?: number;
+    playbackRate?: number;
+    appendSilenceSec?: number;
   }
 ): Promise<AudioBuffer> {
   const sr = options.targetSampleRate || input.sampleRate || 48000;
   const chCount = options.targetChannels || Math.min(2, Math.max(1, input.numberOfChannels));
+  const rate = Math.max(0.5, Math.min(2.0, options.playbackRate || 1));
   const clipStart = Math.max(0, Math.min(input.duration, options.trimStartSec));
   const clipEnd = Math.max(clipStart + 0.05, Math.min(input.duration, options.trimEndSec));
   const clipDur = Math.max(0.05, clipEnd - clipStart);
-  const length = Math.max(1, Math.ceil(clipDur * sr));
+  const scaledDur = clipDur / rate;
+  const extraSilence = Math.max(0, options.appendSilenceSec || 0);
+  const totalOutDur = scaledDur + extraSilence;
+  const length = Math.max(1, Math.ceil(totalOutDur * sr));
 
   const off = new OfflineAudioContext(chCount, length, sr);
 
   const srcNode = off.createBufferSource();
   srcNode.buffer = input;
+  srcNode.playbackRate.value = rate;
 
   if (options.denoise) {
     const hpf = off.createBiquadFilter();
@@ -195,7 +202,7 @@ export async function processAudioWithDenoiseAndSfx(
     if (sfxPcm.length > 0) {
       for (const cueSec of options.cueStartTimesSec) {
         if (cueSec < options.trimStartSec - 0.05 || cueSec > options.trimEndSec) continue;
-        const offsetSample = Math.max(0, Math.floor((cueSec - options.trimStartSec) * sr));
+        const offsetSample = Math.max(0, Math.floor(((cueSec - options.trimStartSec) / rate) * sr));
         for (let i = 0; i < sfxPcm.length && offsetSample + i < length; i++) {
           for (let ch = 0; ch < chCount; ch++) {
             const d = rendered.getChannelData(ch);

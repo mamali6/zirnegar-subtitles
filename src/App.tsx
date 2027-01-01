@@ -44,7 +44,7 @@ import {
   saveProject,
   saveProjectMedia,
 } from './storage/db';
-import { downloadBlobSmart, getAndroidBridge } from './utils/fileDownload';
+import { downloadBlobSmart, downloadTextSmart, getAndroidBridge } from './utils/fileDownload';
 import {
   isAndroidDownloaderAvailable,
   startNativeVideoDownload,
@@ -899,9 +899,58 @@ export default function App() {
             onImportSubtitleFile={handleImportSubtitleFile}
             onCreateManualVideoProject={handleCreateManualVideoProject}
             onOpenProject={(p) => openProjectInStudio(p)}
+            onDuplicateProject={async (p) => {
+              const now = Date.now();
+              const copy: SubtitleProject = {
+                ...p,
+                id: uid(),
+                title: `${p.title} (${tr('کپی', 'Copy')})`,
+                cues: p.cues.map((c) => ({ ...c })),
+                style: { ...p.style },
+                createdAt: now,
+                updatedAt: now,
+              };
+              await saveProject(copy);
+              const existingMedia = await getProjectMedia(p.id).catch(() => null);
+              if (existingMedia) {
+                await saveProjectMedia(copy.id, existingMedia).catch(() => {});
+              }
+              setProjects((prev) => [copy, ...prev]);
+            }}
             onDeleteProject={async (id) => {
               await deleteProject(id);
               setProjects((prev) => prev.filter((p) => p.id !== id));
+            }}
+            onExportBackup={async () => {
+              const payload = JSON.stringify({ version: 1, exportedAt: Date.now(), projects }, null, 2);
+              await downloadTextSmart(payload, `zirnegar-projects-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+            }}
+            onImportBackup={async (file) => {
+              try {
+                const parsed = JSON.parse(await file.text());
+                const incoming: SubtitleProject[] = Array.isArray(parsed)
+                  ? parsed
+                  : Array.isArray(parsed?.projects)
+                    ? parsed.projects
+                    : [];
+                const valid = incoming.filter((item) => item && item.title && Array.isArray(item.cues));
+                if (!valid.length) {
+                  setErrorMsg(tr('هیچ پروژه معتبری در فایل بکاپ پیدا نشد.', 'No valid projects found in backup file.'));
+                  return;
+                }
+                for (const proj of valid) {
+                  const fresh: SubtitleProject = {
+                    ...proj,
+                    id: projects.some((ex) => ex.id === proj.id) ? uid() : proj.id || uid(),
+                    style: { ...DEFAULT_STYLE_CONFIG, ...(proj.style || {}) },
+                    updatedAt: Date.now(),
+                  };
+                  await saveProject(fresh);
+                }
+                setProjects(await listProjects());
+              } catch {
+                setErrorMsg(tr('فایل بکاپ JSON معتبر نیست.', 'Invalid project backup JSON file.'));
+              }
             }}
             onOpenModels={() => setShowModels(true)}
             onOpenTeleprompter={() => setShowTeleprompter(true)}

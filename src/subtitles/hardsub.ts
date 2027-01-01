@@ -14,6 +14,7 @@ import {
   type SubtitleStyleConfig,
   type TopLabelStyle,
   type TranscriptWord,
+  VIDEO_COLOR_FILTERS,
 } from '../types';
 import { processAudioWithDenoiseAndSfx } from '../utils/audioFx';
 import {
@@ -38,10 +39,117 @@ export interface HardsubRenderOptions {
   bgMusicVolume?: number;
   jumpCutEnabled?: boolean;
   jumpCutThresholdSec?: number;
+  exportSpeed?: number;
   isAudioOnly?: boolean;
   audiogramTitle?: string;
   onProgress?: (ratio: number, currentSec: number, totalSec: number, engineLabel?: string) => void;
   signal?: AbortSignal;
+}
+
+/**
+ * Builds combined CSS / Canvas 2D filter string from Color Preset + Brightness/Contrast/Saturation sliders.
+ */
+export function buildVideoFilterCss(style: SubtitleStyleConfig): string {
+  const parts: string[] = [];
+  const preset = VIDEO_COLOR_FILTERS.find((f) => f.id === (style.colorFilter || 'none'));
+  if (preset && preset.css) parts.push(preset.css);
+  const br = style.filterBrightness ?? 1;
+  const ct = style.filterContrast ?? 1;
+  const sat = style.filterSaturation ?? 1;
+  if (Math.abs(br - 1) > 0.01) parts.push(`brightness(${br.toFixed(2)})`);
+  if (Math.abs(ct - 1) > 0.01) parts.push(`contrast(${ct.toFixed(2)})`);
+  if (Math.abs(sat - 1) > 0.01) parts.push(`saturate(${sat.toFixed(2)})`);
+  return parts.length ? parts.join(' ') : 'none';
+}
+
+/**
+ * Draws an animated Branded Outro CTA End-Card (e.g. "فالو و سیو یادت نره! ❤️" + PNG Logo + @Channel).
+ */
+export function drawOutroCardFrame(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  localT: number,
+  totalDur: number,
+  style: SubtitleStyleConfig
+) {
+  const p = Math.max(0, Math.min(1, localT / Math.max(0.2, totalDur)));
+  const fadeIn = Math.min(1, localT / 0.35);
+  const fadeOut = Math.min(1, Math.max(0, (totalDur - localT) / 0.35));
+  const alpha = fadeIn * fadeOut;
+  const popScale = 0.88 + 0.12 * (1 - Math.pow(1 - Math.min(1, localT / 0.45), 3));
+
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, '#090d1a');
+  grad.addColorStop(0.5, '#171c36');
+  grad.addColorStop(1, '#0c1020');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  const glow = ctx.createRadialGradient(w / 2, h * 0.46, 12, w / 2, h * 0.46, Math.min(w, h) * 0.55);
+  glow.addColorStop(0, hexToRgba(style.highlightColor || '#7c3aed', 0.34 * alpha));
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(popScale, popScale);
+  ctx.translate(-w / 2, -h / 2);
+
+  const base = Math.min(w, h);
+  const fontStack = `"${style.fontFamily || 'Vazirmatn'}", Vazirmatn, sans-serif`;
+  let cursorY = h * 0.44;
+
+  // Optional PNG Logo
+  if (style.logoDataUrl) {
+    const logo = getCachedOverlayImage(style.logoDataUrl);
+    if (logo) {
+      const maxSz = Math.round(base * 0.22);
+      const asp = logo.naturalWidth / Math.max(1, logo.naturalHeight);
+      const lw = asp >= 1 ? maxSz : Math.round(maxSz * asp);
+      const lh = asp >= 1 ? Math.round(maxSz / asp) : maxSz;
+      ctx.drawImage(logo, (w - lw) / 2, cursorY - lh - 22, lw, lh);
+      cursorY += 26;
+    }
+  }
+
+  // Headline CTA
+  const titleText = (style.outroTitle || 'فالو و سیو یادت نره! ❤️').trim();
+  const tSize = Math.max(26, Math.round(base * 0.068));
+  ctx.font = `900 ${tSize}px ${fontStack}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = 16;
+  const lines = wrapLines(ctx, titleText, w * 0.82);
+  const lineH = Math.round(tSize * 1.32);
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], w / 2, cursorY + i * lineH);
+  }
+  cursorY += lines.length * lineH + 18;
+
+  // Subtitle / Handle Pill
+  const subText = (style.outroSubtitle || style.watermarkText || '').trim();
+  if (subText) {
+    const sSize = Math.max(18, Math.round(base * 0.042));
+    ctx.font = `800 ${sSize}px ${fontStack}`;
+    const pillW = Math.min(w * 0.82, ctx.measureText(subText).width + sSize * 2.2);
+    const pillH = Math.round(sSize * 1.85);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = style.highlightColor || '#7c3aed';
+    drawRoundedRect(ctx, (w - pillW) / 2, cursorY - pillH / 2, pillW, pillH, pillH / 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(subText, w / 2, cursorY);
+  }
+
+  // Subtle bottom progress wipe
+  ctx.fillStyle = hexToRgba(style.highlightColor || '#facc15', 0.85);
+  ctx.fillRect(0, h - 6, Math.round(w * p), 6);
+  ctx.restore();
 }
 
 const overlayImageCache = new Map<string, HTMLImageElement>();
@@ -1447,13 +1555,17 @@ function drawVideoFrameFitted(
   canvasH: number,
   aspectRatio: AspectRatioMode,
   fitMode: CanvasFitMode = 'fit-blur',
-  zoomScale = 1
+  zoomScale = 1,
+  filterCss = 'none'
 ) {
   ctx.save();
   if (zoomScale > 1.001) {
     ctx.translate(canvasW / 2, canvasH / 2);
     ctx.scale(zoomScale, zoomScale);
     ctx.translate(-canvasW / 2, -canvasH / 2);
+  }
+  if (filterCss && filterCss !== 'none') {
+    ctx.filter = filterCss;
   }
   if (aspectRatio === 'original') {
     ctx.drawImage(video, 0, 0, canvasW, canvasH);
@@ -1675,44 +1787,54 @@ async function burnSubtitlesWebCodecsMp4(
     }
     await preloadOverlayImage(options.style.logoDataUrl);
 
-    // Optional Auto Jump-Cut Silence Removal plan
+    // Optional Auto Jump-Cut Silence Removal + Export Speed + Animated Outro CTA Card
+    const speed = Math.max(0.75, Math.min(1.75, options.exportSpeed || 1));
     const jcPlan = options.jumpCutEnabled
       ? computeJumpCutPlan(cues, startSec, endSec, options.jumpCutThresholdSec || 0.65)
       : null;
     const useJumpCut = Boolean(jcPlan && jcPlan.savedSec >= 0.25 && jcPlan.segments.length > 0);
-    const outDuration = useJumpCut && jcPlan ? jcPlan.outputDurationSec : clipDur;
+    const baseContentDur = useJumpCut && jcPlan ? jcPlan.outputDurationSec : clipDur;
+    const contentOutDur = baseContentDur / speed;
+    const outroDur = options.style.outroEnabled ? Math.max(1.5, Math.min(5, options.style.outroDurationSec || 2.5)) : 0;
+    const totalOutDuration = contentOutDur + outroDur;
     const renderCues = useJumpCut && jcPlan ? remapCuesForJumpCut(cues, jcPlan) : cues;
+    const filterCss = buildVideoFilterCss(options.style);
 
-    const totalFrames = Math.max(1, Math.ceil(outDuration * fps));
+    const totalFrames = Math.max(1, Math.ceil(totalOutDuration * fps));
     const frameDurationUs = Math.round(1_000_000 / fps);
 
     for (let i = 0; i < totalFrames; i++) {
       if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
       if (encodeErr) throw encodeErr;
 
-      const outT = Math.min(outDuration, i / fps);
-      const srcT = useJumpCut && jcPlan ? mapOutputTimeToSource(jcPlan, outT) : Math.min(endSec, startSec + outT);
-      const cueEvalT = useJumpCut ? outT : srcT;
-      await seekVideoPrecise(video, srcT);
+      const outT = Math.min(totalOutDuration, i / fps);
+      if (outroDur > 0 && outT >= contentOutDur) {
+        drawOutroCardFrame(ctx, width, height, outT - contentOutDur, outroDur, options.style);
+      } else {
+        const unscaledT = Math.min(baseContentDur, outT * speed);
+        const srcT = useJumpCut && jcPlan ? mapOutputTimeToSource(jcPlan, unscaledT) : Math.min(endSec, startSec + unscaledT);
+        const cueEvalT = useJumpCut ? unscaledT : srcT;
+        await seekVideoPrecise(video, srcT);
 
-      const zoomScale = computeDynamicZoomScale(cueEvalT, renderCues, options.style);
-      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio, options.canvasFitMode, zoomScale);
-      if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
+        const zoomScale = computeDynamicZoomScale(cueEvalT, renderCues, options.style);
+        drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio, options.canvasFitMode, zoomScale, filterCss);
+        if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
 
-      const cueIdx = renderCues.findIndex((c) => cueEvalT >= c.start - 0.04 && cueEvalT <= c.end + 0.06);
-      const cue = cueIdx >= 0 ? renderCues[cueIdx] : null;
-      const nextCue = cueIdx >= 0 && cueIdx + 1 < renderCues.length ? renderCues[cueIdx + 1] : null;
-      drawSubtitleOnCanvas(
-        ctx,
-        width,
-        height,
-        cue,
-        cueEvalT,
-        options.style,
-        nextCue,
-        bgCanvas,
-        outT / Math.max(0.1, outDuration)
-      );
+        const cueIdx = renderCues.findIndex((c) => cueEvalT >= c.start - 0.04 && cueEvalT <= c.end + 0.06);
+        const cue = cueIdx >= 0 ? renderCues[cueIdx] : null;
+        const nextCue = cueIdx >= 0 && cueIdx + 1 < renderCues.length ? renderCues[cueIdx + 1] : null;
+        drawSubtitleOnCanvas(
+          ctx,
+          width,
+          height,
+          cue,
+          cueEvalT,
+          options.style,
+          nextCue,
+          bgCanvas,
+          outT / Math.max(0.1, totalOutDuration)
+        );
+      }
 
       const frame = new VideoFrame(canvas, { timestamp: i * frameDurationUs, duration: frameDurationUs });
       videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
@@ -1726,8 +1848,8 @@ async function burnSubtitlesWebCodecsMp4(
         options.onProgress?.(
           Math.min(0.92, (i + 1) / totalFrames) * 0.92,
           outT,
-          outDuration,
-          useJumpCut ? 'WebCodecs MP4 + Jump-Cut' : 'WebCodecs MP4'
+          totalOutDuration,
+          useJumpCut ? 'WebCodecs MP4 + Jump-Cut' : speed !== 1 ? `WebCodecs MP4 (${speed}×)` : 'WebCodecs MP4'
         );
       }
     }
@@ -1758,22 +1880,49 @@ async function burnSubtitlesWebCodecsMp4(
         baseAudio = tmpOff.createBuffer(audioCfg.channels, Math.max(1, Math.ceil(endSec * audioCfg.sampleRate)), audioCfg.sampleRate);
       }
 
-      // Apply offline Voice Denoise DSP + mix Caption SFX + mix Background Music & resample to exact encoder sampleRate/channels!
-      let processedAudio = await processAudioWithDenoiseAndSfx(baseAudio, {
-        denoise: Boolean(options.style.voiceDenoise && decodedAudio),
-        sfx: options.style.captionSfx || 'none',
-        sfxVolume: options.style.sfxVolume ?? 0.35,
-        cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
-        trimStartSec: startSec,
-        trimEndSec: endSec,
-        targetSampleRate: audioCfg.sampleRate,
-        targetChannels: audioCfg.channels,
-        bgMusicBuffer,
-        bgMusicVolume: options.bgMusicVolume ?? 0.18,
-      });
-
+      let processedAudio: AudioBuffer;
       if (useJumpCut && jcPlan) {
-        processedAudio = spliceAudioForJumpCut(processedAudio, jcPlan, startSec);
+        // First apply Denoise+SFX at 1x, splice out silence, then apply speed & outro silence padding
+        const fullProc = await processAudioWithDenoiseAndSfx(baseAudio, {
+          denoise: Boolean(options.style.voiceDenoise && decodedAudio),
+          sfx: options.style.captionSfx || 'none',
+          sfxVolume: options.style.sfxVolume ?? 0.35,
+          cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
+          trimStartSec: startSec,
+          trimEndSec: endSec,
+          targetSampleRate: audioCfg.sampleRate,
+          targetChannels: audioCfg.channels,
+        });
+        const spliced = spliceAudioForJumpCut(fullProc, jcPlan, startSec);
+        processedAudio = await processAudioWithDenoiseAndSfx(spliced, {
+          denoise: false,
+          sfx: 'none',
+          sfxVolume: 0,
+          cueStartTimesSec: [],
+          trimStartSec: 0,
+          trimEndSec: spliced.duration,
+          targetSampleRate: audioCfg.sampleRate,
+          targetChannels: audioCfg.channels,
+          bgMusicBuffer,
+          bgMusicVolume: options.bgMusicVolume ?? 0.18,
+          playbackRate: speed,
+          appendSilenceSec: outroDur,
+        });
+      } else {
+        processedAudio = await processAudioWithDenoiseAndSfx(baseAudio, {
+          denoise: Boolean(options.style.voiceDenoise && decodedAudio),
+          sfx: options.style.captionSfx || 'none',
+          sfxVolume: options.style.sfxVolume ?? 0.35,
+          cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
+          trimStartSec: startSec,
+          trimEndSec: endSec,
+          targetSampleRate: audioCfg.sampleRate,
+          targetChannels: audioCfg.channels,
+          bgMusicBuffer,
+          bgMusicVolume: options.bgMusicVolume ?? 0.18,
+          playbackRate: speed,
+          appendSilenceSec: outroDur,
+        });
       }
 
       const sr = processedAudio.sampleRate;

@@ -48,9 +48,16 @@ import {
   type SubtitleStyleConfig,
   type SubtitleTextAlign,
   type TopLabelStyle,
+  VIDEO_COLOR_FILTERS,
+  type VideoColorFilterId,
 } from '../types';
 import { CAPTION_SFX_OPTIONS, playCaptionSfxPreview } from '../utils/audioFx';
 import { prepareSocialPostOffline } from '../utils/preparePost';
+import {
+  formatYoutubeChaptersText,
+  generateYoutubeChaptersOffline,
+  suggestViralClipsOffline,
+} from '../utils/viralClips';
 import {
   deleteCustomStyleTemplate,
   exportBrandKitsJson,
@@ -62,7 +69,7 @@ import {
   type SavedStyleTemplate,
 } from '../utils/savedStyles';
 import { computeJumpCutPlan } from '../utils/jumpCut';
-import { cuesToAss, cuesToPlainText, cuesToSrt, cuesToVtt, formatShortTime } from '../subtitles/formats';
+import { cuesToAss, cuesToPlainText, cuesToSingleTrackSrt, cuesToSrt, cuesToVtt, formatShortTime } from '../subtitles/formats';
 import {
   burnSubtitlesToVideo,
   type HardsubBitrate,
@@ -129,6 +136,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   );
   const [burnTargetLang, setBurnTargetLang] = useState(srcLang === 'fa' ? 'en' : 'fa');
   const [bitrate, setBitrate] = useState<HardsubBitrate>('standard');
+  const [exportSpeed, setExportSpeed] = useState<number>(1);
   const [engineMode, setEngineMode] = useState<HardsubEngineMode>(
     isWebCodecsMp4Supported() ? 'auto-mp4' : 'compat'
   );
@@ -182,6 +190,16 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   const preparedPost = useMemo(
     () => prepareSocialPostOffline(project.cues, project.title),
     [project.cues, project.title]
+  );
+
+  const viralClips = useMemo(
+    () => suggestViralClipsOffline(project.cues, project.durationSec || 0),
+    [project.cues, project.durationSec]
+  );
+
+  const ytChapters = useMemo(
+    () => generateYoutubeChaptersOffline(project.cues, project.durationSec || 0),
+    [project.cues, project.durationSec]
   );
 
   useEffect(() => {
@@ -309,6 +327,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         bgMusicVolume,
         jumpCutEnabled,
         jumpCutThresholdSec,
+        exportSpeed,
         isAudioOnly: !project.isVideo,
         audiogramTitle: project.title,
         signal: ac.signal,
@@ -1333,6 +1352,126 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
           )}
         </div>
 
+        {/* Video Color Grading & Cinematic Looks */}
+        {project.isVideo && (
+          <div className="section-card">
+            <div className="section-head compact">
+              <Palette size={16} />
+              <h3>{tr('فیلتر رنگ و نور سینمایی ویدیو (زنده + خروجی MP4)', 'Cinematic Video Color Looks (Live + MP4)')}</h3>
+            </div>
+            <div className="btn-row wrap">
+              {VIDEO_COLOR_FILTERS.map((flt) => (
+                <button
+                  key={flt.id}
+                  type="button"
+                  className={`pill-btn ${(style.colorFilter || 'none') === flt.id ? 'active' : ''}`}
+                  onClick={() => onUpdateStyle({ colorFilter: flt.id as VideoColorFilterId })}
+                >
+                  {isEn ? flt.labelEn : flt.labelFa}
+                </button>
+              ))}
+            </div>
+            <div className="form-grid-2" style={{ marginTop: 6 }}>
+              <label className="range-field">
+                <div>
+                  <span>{tr('روشنایی', 'Brightness')}</span>
+                  <strong>{Math.round((style.filterBrightness ?? 1) * 100)}%</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0.75}
+                  max={1.3}
+                  step={0.02}
+                  value={style.filterBrightness ?? 1}
+                  onChange={(e) => onUpdateStyle({ filterBrightness: Number(e.target.value) })}
+                />
+              </label>
+              <label className="range-field">
+                <div>
+                  <span>{tr('کنتراست', 'Contrast')}</span>
+                  <strong>{Math.round((style.filterContrast ?? 1) * 100)}%</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0.75}
+                  max={1.35}
+                  step={0.02}
+                  value={style.filterContrast ?? 1}
+                  onChange={(e) => onUpdateStyle({ filterContrast: Number(e.target.value) })}
+                />
+              </label>
+              <label className="range-field" style={{ gridColumn: '1 / -1' }}>
+                <div>
+                  <span>{tr('غلظت رنگ (Saturation)', 'Saturation')}</span>
+                  <strong>{Math.round((style.filterSaturation ?? 1) * 100)}%</strong>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1.6}
+                  step={0.04}
+                  value={style.filterSaturation ?? 1}
+                  onChange={(e) => onUpdateStyle({ filterSaturation: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* Animated Branded Outro CTA End-Card */}
+        <div className="section-card">
+          <div className="section-head compact">
+            <Sparkles size={16} />
+            <h3>{tr('کارت پایان ویدیو (Outro CTA — مثل «فالو و سیو یادت نره!»)', 'Branded Outro CTA End-Card')}</h3>
+          </div>
+          <label className="switch-label">
+            <input
+              type="checkbox"
+              checked={Boolean(style.outroEnabled)}
+              onChange={(e) => onUpdateStyle({ outroEnabled: e.target.checked })}
+            />
+            <span>{tr('افزودن کارت انیمیشنی پایان ویدیو به خروجی MP4', 'Append animated CTA end-card to exported MP4')}</span>
+          </label>
+          {style.outroEnabled && (
+            <div className="form-grid-2" style={{ marginTop: 8 }}>
+              <label className="field">
+                <span>{tr('متن دعوت به اقدام (CTA)', 'Outro Headline')}</span>
+                <input
+                  type="text"
+                  dir="auto"
+                  placeholder={tr('فالو و سیو یادت نره! ❤️', 'Follow & Save for later! ❤️')}
+                  value={style.outroTitle ?? ''}
+                  onChange={(e) => onUpdateStyle({ outroTitle: e.target.value })}
+                />
+              </label>
+              <label className="field">
+                <span>{tr('آیدی پیج / زیرعنوان', 'Channel Handle / Subtitle')}</span>
+                <input
+                  type="text"
+                  dir="auto"
+                  placeholder={style.watermarkText || '@MyPage'}
+                  value={style.outroSubtitle ?? ''}
+                  onChange={(e) => onUpdateStyle({ outroSubtitle: e.target.value })}
+                />
+              </label>
+              <label className="range-field" style={{ gridColumn: '1 / -1' }}>
+                <div>
+                  <span>{tr('مدت نمایش کارت پایان', 'Outro Duration')}</span>
+                  <strong>{(style.outroDurationSec ?? 2.5).toFixed(1)}s</strong>
+                </div>
+                <input
+                  type="range"
+                  min={1.5}
+                  max={4.5}
+                  step={0.5}
+                  value={style.outroDurationSec ?? 2.5}
+                  onChange={(e) => onUpdateStyle({ outroDurationSec: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+
         {/* Podcast / Audiogram Background Theme (for audio-only projects) */}
         {!project.isVideo && (
           <div className="section-card highlight-card">
@@ -1566,6 +1705,17 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             </select>
           </label>
 
+          <label className="field">
+            <span>{tr('سرعت خروجی ویدیو و صدا (Speed)', 'Export Video & Audio Speed')}</span>
+            <select value={exportSpeed} onChange={(e) => setExportSpeed(Number(e.target.value))} disabled={burning}>
+              <option value={0.85}>{tr('۰.۸۵× (کمی آرام‌تر)', '0.85× (Slightly Slower)')}</option>
+              <option value={1}>{tr('۱.۰× (سرعت عادی)', '1.0× (Normal Speed)')}</option>
+              <option value={1.15}>{tr('۱.۱۵× (پرانرژی ریلز — پیشنهادی)', '1.15× (Punchy Reels)')}</option>
+              <option value={1.25}>{tr('۱.۲۵× (تند و روان)', '1.25× (Fast Paced)')}</option>
+              <option value={1.5}>{tr('۱.۵× (خیلی سریع)', '1.5× (Turbo)')}</option>
+            </select>
+          </label>
+
           {aspectRatio !== 'original' && (
             <label className="field">
               <span>{tr('حالت کادر ویدیو (Fit / Fill)', 'Canvas Framing (Fit / Fill)')}</span>
@@ -1764,8 +1914,98 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
             <ExternalLink size={14} />
             {tr('ارسال متن به آوانگار', 'Send Text to Avanegar')}
           </button>
+          {(project.bilingualMode || project.cues.some((c) => c.secondaryText)) && (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={async () => {
+                await downloadTextSmart(
+                  cuesToSingleTrackSrt(project.cues, 'primary', bidiFix),
+                  `${safeBaseName}-${project.translatedLang || 'primary'}.srt`,
+                  'application/x-subrip;charset=utf-8'
+                );
+                await downloadTextSmart(
+                  cuesToSingleTrackSrt(project.cues, 'secondary', bidiFix),
+                  `${safeBaseName}-${project.language || 'original'}.srt`,
+                  'application/x-subrip;charset=utf-8'
+                );
+                flashSaved(tr('هر دو فایل SRT جداگانه (اصلی + ترجمه) برای آپلود در یوتیوب دانلود شدند!', 'Both separate SRT tracks downloaded for YouTube CC!'));
+              }}
+            >
+              <Languages size={14} />
+              {tr('خروجی ۲ فایل SRT مجزا (CC یوتیوب)', 'Export 2 Separate SRTs (YouTube CC)')}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Offline OpusClip-style Viral Clips Finder & YouTube Chapters */}
+      {(viralClips.length > 0 || ytChapters.length > 0) && (
+        <div className="section-card">
+          <div className="section-head compact">
+            <Scissors size={16} />
+            <h3>{tr('کلیپ‌های وایرال پیشنهادی (سبک OpusClip) + چپترهای یوتیوب', 'Auto Viral Reels Clips & YouTube Chapters (Offline)')}</h3>
+          </div>
+
+          {viralClips.length > 0 && (
+            <div className="viral-clips-list">
+              {viralClips.map((clip, ci) => (
+                <div key={clip.id} className="viral-clip-card">
+                  <div className="viral-clip-top">
+                    <span className="viral-score-badge">🔥 {clip.score}/100</span>
+                    <span dir="ltr" className="muted-p" style={{ fontSize: 11.5 }}>
+                      {formatShortTime(clip.startSec)} → {formatShortTime(clip.endSec)} ({clip.durationSec}s)
+                    </span>
+                  </div>
+                  <strong className="viral-clip-title" dir="auto">
+                    {ci + 1}. {clip.hookTitle}
+                  </strong>
+                  <span className="muted-p" style={{ fontSize: 11.5 }}>
+                    {isEn ? clip.reasonEn : clip.reasonFa}
+                  </span>
+                  <div className="btn-row wrap" style={{ marginTop: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        onTrimChange(clip.startSec, clip.endSec);
+                        onAspectRatioChange('9:16');
+                        onUpdateStyle({ topLabelText: clip.hookTitle });
+                        flashSaved(tr('بازه کلیپ، قاب 9:16 و تیتر قلاب تنظیم شد! الان روی ساخت ویدیو بزنید.', 'Clip trim, 9:16 Reels frame & Hook title applied!'));
+                      }}
+                    >
+                      <Zap size={12} />
+                      {tr('انتخاب برای خروجی ریلز 9:16', 'Apply Clip + 9:16 Reels')}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {ytChapters.length > 0 && (
+            <div className="trim-box" style={{ marginTop: 6 }}>
+              <div className="progress-meta">
+                <strong>{tr('چپتربندی آماده توضیحات یوتیوب (Chapters):', 'YouTube Description Chapters:')}</strong>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(formatYoutubeChaptersText(ytChapters));
+                    flashSaved(tr('چپترهای یوتیوب کپی شد!', 'YouTube chapters copied!'));
+                  }}
+                >
+                  <Copy size={12} />
+                  {tr('کپی چپترها', 'Copy Chapters')}
+                </button>
+              </div>
+              <pre className="chapters-pre" dir="auto">
+                {formatYoutubeChaptersText(ytChapters)}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Captiono-style Offline Prepare Post (Reels/YouTube Caption + Hooks + Hashtags) */}
       {project.cues.length > 0 && (

@@ -23,6 +23,7 @@ import {
 } from '../types';
 import { analyzeCueQuality, formatShortTime } from '../subtitles/formats';
 import {
+  buildVideoFilterCss,
   computeDynamicZoomScale,
   drawAudiogramFrame,
   drawSubtitleOnCanvas,
@@ -210,6 +211,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     [cues, currentTime, isVideo, style]
   );
 
+  const liveFilterCss = useMemo(() => buildVideoFilterCss(style), [style]);
+
   useEffect(() => {
     let raf = 0;
     const render = () => {
@@ -381,11 +384,12 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             playsInline
             muted={muted}
             className={`stage-video ${aspectPreview !== 'original' && canvasFitMode === 'fill-crop' ? 'fill-crop' : ''}`}
-            style={
-              liveZoomScale > 1.001
+            style={{
+              ...(liveZoomScale > 1.001
                 ? { transform: `scale(${liveZoomScale.toFixed(4)})`, transition: 'transform 120ms ease-out' }
-                : undefined
-            }
+                : {}),
+              ...(liveFilterCss !== 'none' ? { filter: liveFilterCss } : {}),
+            }}
             onClick={togglePlay}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}

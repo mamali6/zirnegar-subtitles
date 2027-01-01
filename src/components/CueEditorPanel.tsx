@@ -42,6 +42,7 @@ import { renderCueToTransparentPng } from '../subtitles/hardsub';
 import { downloadBlobSmart } from '../utils/fileDownload';
 import {
   analyzeCueQuality,
+  autoFixCueReadability,
   buildSubtitleCues,
   type CueSegmentPreset,
   findAndReplaceCues,
@@ -213,6 +214,21 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
     flashNotice('هم‌پوشانی‌ها، زمان‌های خیلی کوتاه و فاصله‌های چشمک‌زن اصلاح شدند.');
   };
 
+  const handleAutoBalanceReadability = () => {
+    const { cues: balanced, fixedCount } = autoFixCueReadability(cues, durationSec);
+    if (fixedCount === 0) {
+      flashNotice(tr('خوانایی و تعادل خطوط زیرنویس در وضعیت عالی است!', 'All subtitle lines are already balanced!'));
+      return;
+    }
+    onChangeCues(balanced, 'تعادل خوانایی CPS');
+    flashNotice(
+      tr(
+        `${fixedCount} خط طولانی یا خیلی سریع به استاندارد خوانایی (۲ خط متعادل / CPS استاندارد) اصلاح شد!`,
+        `Auto-balanced ${fixedCount} cues for crisp readability & standard CPS!`
+      )
+    );
+  };
+
   const handleStripPunctuation = () => {
     const cleaned = stripSubtitlePunctuation(cues);
     onChangeCues(cleaned, 'حذف علائم نگارشی');
@@ -356,6 +372,16 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
           <button type="button" className="pill-btn" onClick={handleFixOverlaps}>
             <Wand2 size={13} />
             {tr('رفع هم‌پوشانی', 'Fix Overlaps')}
+          </button>
+
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={handleAutoBalanceReadability}
+            title={tr('تقسیم خودکار جملات طولانی به ۲ خط متعادل و اصلاح سرعت خوانایی (CPS)', 'Auto-split long lines and balance CPS readability')}
+          >
+            <Sparkles size={13} />
+            {tr('تعادل خودکار (CPS)', 'Auto CPS Balance')}
           </button>
 
           <button type="button" className="pill-btn" onClick={handleVirastar}>

@@ -105,6 +105,32 @@ export const COLOR_PALETTE_SWATCHES: ColorPaletteSwatch[] = [
   { id: 'ink-paper', labelFa: 'مشکی کلاسیک', labelEn: 'Ink Dark', textColor: '#0f172a', highlightColor: '#2563eb', outlineColor: '#ffffff' },
 ];
 
+export type VideoColorFilterId =
+  | 'none'
+  | 'vivid'
+  | 'warm-cinema'
+  | 'moody'
+  | 'teal-orange'
+  | 'bright-clean'
+  | 'vintage'
+  | 'bw-film';
+
+export const VIDEO_COLOR_FILTERS: Array<{
+  id: VideoColorFilterId;
+  labelFa: string;
+  labelEn: string;
+  css: string;
+}> = [
+  { id: 'none', labelFa: 'اصلی', labelEn: 'Original', css: '' },
+  { id: 'vivid', labelFa: 'پرانرژی ریلز', labelEn: 'Vivid Reels', css: 'contrast(1.12) saturate(1.26) brightness(1.03)' },
+  { id: 'warm-cinema', labelFa: 'سینمایی گرم', labelEn: 'Warm Cinema', css: 'contrast(1.1) saturate(1.14) sepia(0.18) brightness(0.98)' },
+  { id: 'moody', labelFa: 'تیره و مرموز', labelEn: 'Moody Dark', css: 'contrast(1.22) saturate(0.86) brightness(0.88)' },
+  { id: 'teal-orange', labelFa: 'فیلمی مدرن', labelEn: 'Modern Film', css: 'contrast(1.16) saturate(1.18) hue-rotate(-6deg)' },
+  { id: 'bright-clean', labelFa: 'روشن و تمیز', labelEn: 'Bright Clean', css: 'brightness(1.1) contrast(1.04) saturate(1.08)' },
+  { id: 'vintage', labelFa: 'کلاسیک وینتیج', labelEn: 'Vintage', css: 'sepia(0.35) contrast(1.06) brightness(0.96) saturate(0.9)' },
+  { id: 'bw-film', labelFa: 'سیاه‌وسفید هنری', labelEn: 'B&W Film', css: 'grayscale(1) contrast(1.24) brightness(1.02)' },
+];
+
 export type SubtitleDisplayMode = 'full' | 'chunks' | 'word-by-word' | 'progressive' | 'karaoke' | 'scroll-lines';
 export type SubtitleAnimation = 'none' | 'fade' | 'pop' | 'slide';
 export type AspectRatioMode = 'original' | '9:16' | '1:1' | '16:9';
@@ -200,6 +226,16 @@ export interface SubtitleStyleConfig {
   /** Audiogram background theme for audio-only podcast projects */
   audiogramTheme?: 'indigo' | 'sunset' | 'emerald' | 'rose' | 'obsidian';
   audiogramBgDataUrl?: string;
+  /** Video Color Grading Filters (live preview + MP4 hardsub) */
+  colorFilter?: VideoColorFilterId;
+  filterBrightness?: number; // 0.75 to 1.3 (default 1)
+  filterContrast?: number; // 0.75 to 1.35 (default 1)
+  filterSaturation?: number; // 0 to 1.6 (default 1)
+  /** Animated Branded Outro CTA End-Card */
+  outroEnabled?: boolean;
+  outroDurationSec?: number; // 2 to 4 (default 2.5)
+  outroTitle?: string;
+  outroSubtitle?: string;
 }
 
 export interface SubtitleProject {

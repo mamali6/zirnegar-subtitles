@@ -607,3 +607,106 @@ export function shiftSelectedCues(cues: SubtitleCue[], selectedIds: Set<number>,
     return { ...c, start, end };
   });
 }
+
+/**
+ * Exports ONLY the primary or ONLY the secondary track as a clean standalone SRT
+ * (ideal for uploading separate Persian + English CC tracks to YouTube!).
+ */
+export function cuesToSingleTrackSrt(
+  cues: SubtitleCue[],
+  track: 'primary' | 'secondary',
+  bidiFix = false
+): string {
+  const body = cues
+    .map((c, idx) => {
+      const raw = track === 'secondary' ? (c.secondaryText || c.text) : c.text;
+      const text = bidiFix ? applyBidiRtlFix(raw) : raw;
+      return `${idx + 1}\r\n${formatSrtTime(c.start)} --> ${formatSrtTime(c.end)}\r\n${text}\r\n`;
+    })
+    .join('\r\n');
+  return '\uFEFF' + body;
+}
+
+/**
+ * 1-Click Netflix/YouTube Readability & CPS Auto-Balancer!
+ * - Splits cues longer than 76 characters into two evenly balanced cues
+ * - Wraps cues > 40 chars cleanly across 2 balanced lines
+ * - Extends ultra-short flashes (< 0.85s) into available following gap without causing overlaps
+ */
+export function autoFixCueReadability(cues: SubtitleCue[], durationSec = 0): { cues: SubtitleCue[]; fixedCount: number } {
+  let fixedCount = 0;
+  const expanded: SubtitleCue[] = [];
+
+  for (const cue of cues) {
+    const clean = cue.text.replace(/\s+/g, ' ').trim();
+    const words = clean.split(' ').filter(Boolean);
+    const span = Math.max(0.25, cue.end - cue.start);
+
+    if (clean.length > 76 && words.length >= 6 && span >= 1.3) {
+      // Split into two balanced cues at midpoint
+      const mid = Math.ceil(words.length / 2);
+      const tMid = Number((cue.start + span * (mid / words.length)).toFixed(3));
+      const p1 = words.slice(0, mid).join(' ');
+      const p2 = words.slice(mid).join(' ');
+      const wMid = cue.words ? Math.ceil(cue.words.length / 2) : 0;
+      expanded.push({
+        ...cue,
+        end: Math.max(cue.start + 0.4, Number((tMid - 0.03).toFixed(3))),
+        text: p1,
+        words: cue.words ? cue.words.slice(0, wMid) : undefined,
+      });
+      expanded.push({
+        ...cue,
+        start: tMid,
+        text: p2,
+        words: cue.words ? cue.words.slice(wMid) : undefined,
+      });
+      fixedCount++;
+    } else if (!cue.text.includes('\n') && clean.length > 42 && words.length >= 4) {
+      // Balance into 2 visually even lines
+      let bestSplit = Math.ceil(words.length / 2);
+      let bestDiff = Infinity;
+      for (let k = 1; k < words.length; k++) {
+        const l1 = words.slice(0, k).join(' ').length;
+        const l2 = words.slice(k).join(' ').length;
+        const diff = Math.abs(l1 - l2);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestSplit = k;
+        }
+      }
+      expanded.push({
+        ...cue,
+        text: `${words.slice(0, bestSplit).join(' ')}\n${words.slice(bestSplit).join(' ')}`,
+      });
+      fixedCount++;
+    } else {
+      expanded.push({ ...cue });
+    }
+  }
+
+  // Extend ultra-short cues (< 0.85s) or fast CPS cues into safe trailing gap
+  for (let i = 0; i < expanded.length; i++) {
+    const cur = expanded[i];
+    const next = expanded[i + 1];
+    const maxEnd = next ? Math.max(cur.end, next.start - 0.04) : durationSec > cur.end ? Math.min(durationSec, cur.end + 1.5) : cur.end + 0.8;
+    const dur = cur.end - cur.start;
+    const chars = cur.text.replace(/\s+/g, '').length;
+    const neededDur = Math.max(0.9, chars / 20);
+    if ((dur < 0.85 || chars / Math.max(0.2, dur) > 22) && maxEnd > cur.end + 0.05) {
+      const targetEnd = Math.min(maxEnd, cur.start + neededDur);
+      if (targetEnd > cur.end + 0.04) {
+        cur.end = Number(targetEnd.toFixed(3));
+        fixedCount++;
+      }
+    }
+    if (next && cur.end > next.start - 0.03) {
+      cur.end = Math.max(cur.start + 0.25, Number((next.start - 0.03).toFixed(3)));
+    }
+  }
+
+  return {
+    cues: expanded.map((c, idx) => ({ ...c, id: idx + 1 })),
+    fixedCount,
+  };
+}
