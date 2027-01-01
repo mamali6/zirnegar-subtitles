@@ -629,7 +629,7 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${activeProject ? 'in-studio' : ''}`}>
       {/* Fixed Mobile Header (exact Avanegar layout & iOS safe-area) */}
       <header className="mobile-header">
         <div className="mobile-header-side">
@@ -959,6 +959,15 @@ export default function App() {
           <div className="active-studio-wrap">
             {/* Project Top Header Card */}
             <div className="studio-project-bar">
+              <button
+                type="button"
+                className="icon-btn studio-menu-btn"
+                onClick={() => setSidebarOpen(true)}
+                aria-label={tr('منو', 'Menu')}
+                title={tr('باز کردن منوی کناری', 'Open Sidebar Menu')}
+              >
+                <Menu size={18} />
+              </button>
               <button type="button" className="btn btn-secondary btn-sm" onClick={goHome}>
                 <ArrowRight size={15} className="ltr-flip-icon" />
                 {tr('پروژه‌ها', 'Projects')}
