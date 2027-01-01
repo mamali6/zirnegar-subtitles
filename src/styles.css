@@ -2666,3 +2666,184 @@ button:disabled {
 .spin-icon {
   animation: zirnegarSpin 0.9s linear infinite;
 }
+
+/* Waveform Timeline Header, Zoom Scroll & Silence Markers */
+.timeline-header-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.timeline-track-wrap {
+  overflow-x: auto;
+  border-radius: 10px;
+}
+
+.timeline-silence-cut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(239, 68, 68, 0.25),
+    rgba(239, 68, 68, 0.25) 4px,
+    rgba(239, 68, 68, 0.08) 4px,
+    rgba(239, 68, 68, 0.08) 8px
+  );
+  border-inline: 1px dashed rgba(239, 68, 68, 0.55);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Custom Dictionary Rules */
+.dict-rules-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.dict-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.dict-rule-chip.disabled {
+  opacity: 0.48;
+}
+
+/* Wide Modal (Cover Maker & Teleprompter) */
+.modal-sheet.modal-wide {
+  max-width: 880px;
+}
+
+.cover-maker-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.cover-preview-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cover-preview-canvas {
+  width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  border-radius: 14px;
+  background: #0b1120;
+  border: 1px solid var(--border);
+}
+
+.cover-controls-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Teleprompter Camera Recorder */
+.teleprompter-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 360px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.teleprompter-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  max-height: 62dvh;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #050814;
+  border: 1px solid var(--border);
+}
+
+.teleprompter-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.teleprompter-video.mirrored {
+  transform: scaleX(-1);
+}
+
+.teleprompter-overlay-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 52%;
+  padding: 14px 16px;
+  overflow-y: auto;
+  color: #ffffff;
+  font-weight: 800;
+  line-height: 1.55;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.45) 75%, rgba(0, 0, 0, 0) 100%);
+  scrollbar-width: none;
+}
+
+.teleprompter-reading-guide {
+  position: sticky;
+  top: 22px;
+  height: 2px;
+  background: rgba(250, 204, 21, 0.75);
+  border-radius: 99px;
+  pointer-events: none;
+}
+
+.teleprompter-countdown {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 92px;
+  font-weight: 900;
+  color: #facc15;
+  background: rgba(0, 0, 0, 0.45);
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.9);
+}
+
+.teleprompter-rec-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.92);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.teleprompter-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 760px) {
+  .cover-maker-layout,
+  .teleprompter-layout {
+    grid-template-columns: 1fr;
+  }
+}

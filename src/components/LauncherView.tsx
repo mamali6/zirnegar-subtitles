@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Captions,
   ClipboardPaste,
   Clock,
@@ -46,6 +47,7 @@ export interface LinkSubtitleJobSpec {
   autoTranslate: boolean;
   translateTarget: string;
   bilingual: boolean;
+  saveRawToGallery?: boolean;
 }
 
 interface LauncherViewProps {
@@ -66,6 +68,7 @@ interface LauncherViewProps {
   onOpenProject: (project: SubtitleProject) => void;
   onDeleteProject: (id: string) => void;
   onOpenModels: () => void;
+  onOpenTeleprompter: () => void;
 }
 
 const QUICK_ASR_LANGS = [
@@ -103,6 +106,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
   onOpenProject,
   onDeleteProject,
   onOpenModels,
+  onOpenTeleprompter,
 }) => {
   const { isEn, tr } = useI18n();
   const hasNativeDownloader = isAndroidDownloaderAvailable();
@@ -117,6 +121,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
 
   const [linkUrl, setLinkUrl] = useState('');
   const [linkQuality, setLinkQuality] = useState<VideoDownloadQuality>('720p');
+  const [saveRawToGallery, setSaveRawToGallery] = useState(false);
 
   const [pendingSubFile, setPendingSubFile] = useState<File | null>(null);
   const [pendingPairVideo, setPendingPairVideo] = useState<File | null>(null);
@@ -169,6 +174,7 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
       autoTranslate,
       translateTarget,
       bilingual,
+      saveRawToGallery,
     });
   };
 
@@ -305,6 +311,15 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                   >
                     <Captions size={18} />
                     {tr('انتخاب ویدیو و ساخت زیرنویس', 'Pick Video & Generate Subtitles')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={isBusy}
+                    onClick={onOpenTeleprompter}
+                  >
+                    <Camera size={15} />
+                    {tr('ضبط با تله‌پرامپتر', 'Teleprompter')}
                   </button>
                   <button
                     type="button"
@@ -551,6 +566,17 @@ export const LauncherView: React.FC<LauncherViewProps> = ({
                   </select>
                 </div>
               )}
+              <label className="switch-label" style={{ marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={saveRawToGallery}
+                  onChange={(e) => setSaveRawToGallery(e.target.checked)}
+                  disabled={isBusy}
+                />
+                <span>
+                  {tr('ذخیره نسخه خام ویدیوی دانلودشده در گالری (Downloads/Zirnegar)', 'Also save raw downloaded video to Gallery (Downloads/Zirnegar)')}
+                </span>
+              </label>
             </div>
 
             <div className="link-actions-bar">

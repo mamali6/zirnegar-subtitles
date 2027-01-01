@@ -11,6 +11,7 @@ import {
   FileText,
   Film,
   Hash,
+  Image as ImageIcon,
   ImageDown,
   Italic,
   Languages,
@@ -18,6 +19,7 @@ import {
   Palette,
   Scissors,
   Sparkles,
+  Star,
   StopCircle,
   Strikethrough,
   Trash2,
@@ -27,6 +29,7 @@ import {
   Volume2,
   Wand2,
   Zap,
+  ZoomIn,
 } from 'lucide-react';
 import {
   type AspectRatioMode,
@@ -50,10 +53,15 @@ import { CAPTION_SFX_OPTIONS, playCaptionSfxPreview } from '../utils/audioFx';
 import { prepareSocialPostOffline } from '../utils/preparePost';
 import {
   deleteCustomStyleTemplate,
+  exportBrandKitsJson,
+  getDefaultBrandKitId,
+  importBrandKitsJson,
   loadSavedStyles,
   saveCustomStyleTemplate,
+  setDefaultBrandKitId,
   type SavedStyleTemplate,
 } from '../utils/savedStyles';
+import { computeJumpCutPlan } from '../utils/jumpCut';
 import { cuesToAss, cuesToPlainText, cuesToSrt, cuesToVtt, formatShortTime } from '../subtitles/formats';
 import {
   burnSubtitlesToVideo,
@@ -80,6 +88,10 @@ interface StyleAndExportPanelProps {
   canvasFitMode: CanvasFitMode;
   trimStartSec: number;
   trimEndSec: number;
+  jumpCutEnabled: boolean;
+  jumpCutThresholdSec: number;
+  onJumpCutChange: (enabled: boolean, thresholdSec: number) => void;
+  onOpenCoverMaker: () => void;
   onTrimChange: (start: number, end: number) => void;
   onAspectRatioChange: (a: AspectRatioMode) => void;
   onCanvasFitModeChange: (m: CanvasFitMode) => void;
@@ -98,6 +110,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   canvasFitMode,
   trimStartSec,
   trimEndSec,
+  jumpCutEnabled,
+  jumpCutThresholdSec,
+  onJumpCutChange,
+  onOpenCoverMaker,
   onTrimChange,
   onAspectRatioChange,
   onCanvasFitModeChange,
@@ -126,13 +142,42 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   const [customFonts, setCustomFonts] = useState<Array<{ id: string; family: string; fileName: string }>>([]);
   const [presetCat, setPresetCat] = useState<PresetCategory | 'saved'>('all');
   const [savedTemplates, setSavedTemplates] = useState<SavedStyleTemplate[]>(() => loadSavedStyles());
+  const [defaultKitId, setDefaultKitIdState] = useState<string>(() => getDefaultBrandKitId());
   const [newTemplateName, setNewTemplateName] = useState('');
   const [customCaptionText, setCustomCaptionText] = useState('');
   const [bgMusicFile, setBgMusicFile] = useState<File | null>(null);
   const [bgMusicVolume, setBgMusicVolume] = useState(0.18);
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const bgMusicInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const kitImportRef = useRef<HTMLInputElement | null>(null);
+  const audiogramBgRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const resizeImageToDataUrl = (file: File, maxDim: number): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Image read failed'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image'));
+        img.onload = () => {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.max(2, Math.round(img.width * scale));
+          c.height = Math.max(2, Math.round(img.height * scale));
+          c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/png'));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+
+  const jumpCutPreview = useMemo(() => {
+    const end = trimEndSec > 0 ? trimEndSec : Math.max(1, project.durationSec || 1);
+    return computeJumpCutPlan(project.cues, trimStartSec, end, jumpCutThresholdSec);
+  }, [jumpCutThresholdSec, project.cues, project.durationSec, trimEndSec, trimStartSec]);
 
   const preparedPost = useMemo(
     () => prepareSocialPostOffline(project.cues, project.title),
@@ -216,12 +261,12 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
   };
 
   const handleStartHardsub = async () => {
-    if (!mediaBlob || !project.isVideo) {
-      setBurnError('ابتدا یک فایل ویدیو به پروژه متصل کنید.');
+    if (!mediaBlob) {
+      setBurnError(tr('ابتدا یک فایل ویدیو یا صدا به پروژه متصل کنید.', 'Please attach a video or audio file first.'));
       return;
     }
     if (!project.cues.length) {
-      setBurnError('زیرنویسی برای چسباندن وجود ندارد.');
+      setBurnError(tr('زیرنویسی برای چسباندن وجود ندارد.', 'There are no subtitles to render.'));
       return;
     }
 
@@ -262,6 +307,10 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         trimEndSec: trimEndSec > 0 ? trimEndSec : undefined,
         bgMusicBlob: bgMusicFile,
         bgMusicVolume,
+        jumpCutEnabled,
+        jumpCutThresholdSec,
+        isAudioOnly: !project.isVideo,
+        audiogramTitle: project.title,
         signal: ac.signal,
         onProgress: (ratio, _cur, _tot, eng) => {
           setBurnStage(
@@ -406,7 +455,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               <div className="inline-form">
                 <input
                   type="text"
-                  placeholder="نام قالب اختصاصی شما (مثلاً ریلز پیج من)..."
+                  placeholder={tr('نام قالب برند شما (مثلاً ریلز پیج من)...', 'Brand Kit name (e.g. My Reels Style)...')}
                   value={newTemplateName}
                   onChange={(e) => setNewTemplateName(e.target.value)}
                 />
@@ -414,42 +463,110 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                   type="button"
                   className="btn btn-sm btn-primary"
                   onClick={() => {
-                    const next = saveCustomStyleTemplate(newTemplateName || 'قالب اختصاصی', style);
+                    const next = saveCustomStyleTemplate(newTemplateName || tr('قالب برند من', 'My Brand Kit'), style);
                     setSavedTemplates(next);
                     setNewTemplateName('');
-                    flashSaved('قالب استایل فعلی شما ذخیره شد!');
+                    flashSaved(tr('قالب استایل برند شما ذخیره شد!', 'Brand Kit saved!'));
                   }}
                 >
-                  ذخیره استایل فعلی
+                  {tr('ذخیره استایل فعلی', 'Save Current Style')}
                 </button>
               </div>
+              <div className="btn-row wrap">
+                <button
+                  type="button"
+                  className="pill-btn"
+                  disabled={!savedTemplates.length}
+                  onClick={() => {
+                    downloadTextSmart(exportBrandKitsJson(), 'zirnegar-brand-kits.json', 'application/json');
+                    flashSaved(tr('فایل بکاپ استایل‌های برند ذخیره شد.', 'Brand Kits JSON exported.'));
+                  }}
+                >
+                  <Download size={12} />
+                  {tr('خروجی JSON استایل‌ها', 'Export JSON')}
+                </button>
+                <button type="button" className="pill-btn" onClick={() => kitImportRef.current?.click()}>
+                  <Upload size={12} />
+                  {tr('ورود JSON استایل‌ها', 'Import JSON')}
+                </button>
+                <input
+                  ref={kitImportRef}
+                  type="file"
+                  accept=".json,application/json"
+                  hidden
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      const res = importBrandKitsJson(await f.text());
+                      setSavedTemplates(res.templates);
+                      flashSaved(tr(`${res.added} قالب برند وارد شد!`, `Imported ${res.added} Brand Kits!`));
+                    } catch {
+                      flashSaved(tr('فایل JSON معتبر نیست.', 'Invalid Brand Kits JSON file.'));
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </div>
               {savedTemplates.length === 0 ? (
-                <div className="empty-mini">هنوز قالبی ذخیره نکرده‌اید. تنظیمات دلخواهتان را بچینید و ذخیره کنید.</div>
+                <div className="empty-mini">
+                  {tr(
+                    'هنوز قالب برندی ذخیره نکرده‌اید. تنظیمات دلخواه (فونت، رنگ، لوگو، نوار پیشرفت) را بچینید و ذخیره کنید.',
+                    'No Brand Kits saved yet. Customize your font, colors, logo & progress bar, then save it here.'
+                  )}
+                </div>
               ) : (
                 <div className="preset-grid">
-                  {savedTemplates.map((tpl) => (
-                    <div
-                      key={tpl.id}
-                      className="preset-card"
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => onUpdateStyle(tpl.style)}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <strong>{tpl.name}</strong>
-                        <button
-                          type="button"
-                          className="icon-btn-xs"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSavedTemplates(deleteCustomStyleTemplate(tpl.id));
-                          }}
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                  {savedTemplates.map((tpl) => {
+                    const isDef = defaultKitId === tpl.id;
+                    return (
+                      <div
+                        key={tpl.id}
+                        className={`preset-card ${isDef ? 'active' : ''}`}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => onUpdateStyle(tpl.style)}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                          <strong>{tpl.name}</strong>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                            <button
+                              type="button"
+                              className={`icon-btn-xs ${isDef ? 'active' : ''}`}
+                              title={tr('تنظیم به عنوان استایل پیش‌فرض پروژه‌های جدید', 'Set as default Brand Kit for new projects')}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const nextId = isDef ? '' : tpl.id;
+                                setDefaultBrandKitId(nextId);
+                                setDefaultKitIdState(nextId);
+                                flashSaved(
+                                  nextId
+                                    ? tr(`«${tpl.name}» پیش‌فرض همه پروژه‌های جدید شد!`, `"${tpl.name}" is now your default Brand Kit!`)
+                                    : tr('استایل پیش‌فرض لغو شد.', 'Default Brand Kit cleared.')
+                                );
+                              }}
+                            >
+                              <Star size={12} fill={isDef ? '#facc15' : 'none'} color={isDef ? '#ca8a04' : 'currentColor'} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn-xs"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSavedTemplates(deleteCustomStyleTemplate(tpl.id));
+                                setDefaultKitIdState(getDefaultBrandKitId());
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </div>
+                        <span>
+                          {STYLE_PRESETS[tpl.style.preset]?.label || tpl.style.preset} • {tpl.style.fontFamily}
+                          {isDef ? tr(' • ★ پیش‌فرض', ' • ★ Default') : ''}
+                        </span>
                       </div>
-                      <span>{STYLE_PRESETS[tpl.style.preset]?.label || tpl.style.preset} • {tpl.style.fontFamily}</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1031,7 +1148,7 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
         <div className="section-card">
           <div className="section-head compact">
             <Film size={16} />
-            <h3>{tr('واترمارک کانال / آیدی (اختیاری)', 'Channel Watermark (Optional)')}</h3>
+            <h3>{tr('لوگوی PNG، واترمارک، نوار پیشرفت و زوم خودکار', 'PNG Logo, Watermark, Progress Bar & Auto Zoom')}</h3>
           </div>
           <div className="form-grid-2">
             <label className="field">
@@ -1061,7 +1178,220 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               </select>
             </label>
           </div>
+
+          {/* PNG Brand Logo Overlay */}
+          <div className="trim-box" style={{ marginTop: 8 }}>
+            <div className="progress-meta">
+              <span>
+                <ImageIcon size={13} style={{ verticalAlign: 'middle' }} /> {tr('لوگوی تصویری پیج (PNG شفاف):', 'Brand PNG Logo Overlay:')}
+              </span>
+              {style.logoDataUrl && (
+                <img src={style.logoDataUrl} alt="logo" style={{ height: 26, borderRadius: 4, objectFit: 'contain' }} />
+              )}
+            </div>
+            <div className="btn-row wrap" style={{ marginTop: 6 }}>
+              <button type="button" className="pill-btn" onClick={() => logoInputRef.current?.click()}>
+                <Upload size={12} />
+                {style.logoDataUrl ? tr('تعویض لوگو', 'Change Logo') : tr('آپلود لوگوی PNG', 'Upload PNG Logo')}
+              </button>
+              {style.logoDataUrl && (
+                <button type="button" className="pill-btn warn-pill" onClick={() => onUpdateStyle({ logoDataUrl: undefined })}>
+                  <Trash2 size={12} />
+                  {tr('حذف لوگو', 'Remove')}
+                </button>
+              )}
+            </div>
+            <input
+              ref={logoInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                try {
+                  const dataUrl = await resizeImageToDataUrl(f, 320);
+                  onUpdateStyle({ logoDataUrl: dataUrl });
+                  flashSaved(tr('لوگوی PNG با موفقیت اضافه شد!', 'PNG Logo added!'));
+                } catch {
+                  flashSaved(tr('خطا در خواندن فایل لوگو', 'Failed to read logo image'));
+                }
+                e.target.value = '';
+              }}
+            />
+            {style.logoDataUrl && (
+              <div className="form-grid-2" style={{ marginTop: 8 }}>
+                <label className="field">
+                  <span>{tr('جایگاه لوگو', 'Logo Corner')}</span>
+                  <select
+                    value={style.logoPosition || 'top-right'}
+                    onChange={(e) =>
+                      onUpdateStyle({ logoPosition: e.target.value as SubtitleStyleConfig['logoPosition'] })
+                    }
+                  >
+                    <option value="top-right">{tr('بالا راست', 'Top Right')}</option>
+                    <option value="top-left">{tr('بالا چپ', 'Top Left')}</option>
+                    <option value="bottom-right">{tr('پایین راست', 'Bottom Right')}</option>
+                    <option value="bottom-left">{tr('پایین چپ', 'Bottom Left')}</option>
+                  </select>
+                </label>
+                <label className="range-field">
+                  <div>
+                    <span>{tr('اندازه لوگو', 'Logo Size')}</span>
+                    <strong>{style.logoSizePct || 12}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={6}
+                    max={24}
+                    step={1}
+                    value={style.logoSizePct || 12}
+                    onChange={(e) => onUpdateStyle({ logoSizePct: Number(e.target.value) })}
+                  />
+                </label>
+                <label className="range-field" style={{ gridColumn: '1 / -1' }}>
+                  <div>
+                    <span>{tr('شفافیت لوگو', 'Logo Opacity')}</span>
+                    <strong>{Math.round((style.logoOpacity ?? 0.9) * 100)}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1}
+                    step={0.05}
+                    value={style.logoOpacity ?? 0.9}
+                    onChange={(e) => onUpdateStyle({ logoOpacity: Number(e.target.value) })}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Video Progress Bar Overlay */}
+          <div className="toggle-row" style={{ marginTop: 8 }}>
+            <label className="switch-label">
+              <input
+                type="checkbox"
+                checked={Boolean(style.progressBarEnabled)}
+                onChange={(e) => onUpdateStyle({ progressBarEnabled: e.target.checked })}
+              />
+              <span>{tr('نوار پیشرفت رنگی ویدیو (Progress Bar — عالی برای ریلز)', 'Animated Video Progress Bar Overlay')}</span>
+            </label>
+          </div>
+          {style.progressBarEnabled && (
+            <div className="form-grid-2" style={{ marginTop: 6 }}>
+              <label className="field">
+                <span>{tr('محل نوار پیشرفت', 'Bar Position')}</span>
+                <select
+                  value={style.progressBarPosition || 'bottom'}
+                  onChange={(e) => onUpdateStyle({ progressBarPosition: e.target.value as 'top' | 'bottom' })}
+                >
+                  <option value="bottom">{tr('پایین ویدیو', 'Bottom Edge')}</option>
+                  <option value="top">{tr('بالای ویدیو', 'Top Edge')}</option>
+                </select>
+              </label>
+              <label className="color-chip">
+                <span>{tr('رنگ نوار', 'Bar Color')}</span>
+                <input
+                  type="color"
+                  value={style.progressBarColor || style.highlightColor || '#facc15'}
+                  onChange={(e) => onUpdateStyle({ progressBarColor: e.target.value })}
+                />
+              </label>
+            </div>
+          )}
+
+          {/* Auto Dynamic Punch-in Zoom */}
+          <div className="toggle-row" style={{ marginTop: 8 }}>
+            <label className="switch-label">
+              <input
+                type="checkbox"
+                checked={Boolean(style.autoZoomEnabled)}
+                onChange={(e) => onUpdateStyle({ autoZoomEnabled: e.target.checked })}
+              />
+              <span>
+                <ZoomIn size={13} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} />
+                {tr('زوم نرم خودکار روی قلاب و کلمات مهم (Auto Punch-in Zoom)', 'Auto Punch-in Zoom on Hook & Highlighted Cues')}
+              </span>
+            </label>
+          </div>
+          {style.autoZoomEnabled && (
+            <label className="range-field" style={{ marginTop: 6 }}>
+              <div>
+                <span>{tr('میزان بزرگ‌نمایی زوم خودکار', 'Zoom Intensity')}</span>
+                <strong>{Math.round(((style.autoZoomIntensity || 1.09) - 1) * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={1.04}
+                max={1.16}
+                step={0.01}
+                value={style.autoZoomIntensity || 1.09}
+                onChange={(e) => onUpdateStyle({ autoZoomIntensity: Number(e.target.value) })}
+              />
+            </label>
+          )}
         </div>
+
+        {/* Podcast / Audiogram Background Theme (for audio-only projects) */}
+        {!project.isVideo && (
+          <div className="section-card highlight-card">
+            <div className="section-head compact">
+              <Music size={16} />
+              <h3>{tr('طراحی ویدیوی پادکست (Audiogram — مخصوص فایل صوتی)', 'Podcast Audiogram Style (Audio-to-Video)')}</h3>
+            </div>
+            <div className="btn-row wrap">
+              {(
+                [
+                  ['indigo', tr('نیلی استودیو', 'Indigo Studio')],
+                  ['sunset', tr('غروب گرم', 'Warm Sunset')],
+                  ['emerald', tr('زمردی', 'Emerald')],
+                  ['rose', tr('رز نئون', 'Rose Neon')],
+                  ['obsidian', tr('مشکی مینیمال', 'Minimal Dark')],
+                ] as const
+              ).map(([tid, lbl]) => (
+                <button
+                  key={tid}
+                  type="button"
+                  className={`pill-btn ${(style.audiogramTheme || 'indigo') === tid ? 'active' : ''}`}
+                  onClick={() => onUpdateStyle({ audiogramTheme: tid })}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="btn-row wrap">
+              <button type="button" className="pill-btn" onClick={() => audiogramBgRef.current?.click()}>
+                <ImageIcon size={12} />
+                {style.audiogramBgDataUrl ? tr('تعویض عکس پس‌زمینه پادکست', 'Change Cover Image') : tr('انتخاب عکس پس‌زمینه دلخواه', 'Upload Cover Image')}
+              </button>
+              {style.audiogramBgDataUrl && (
+                <button type="button" className="pill-btn warn-pill" onClick={() => onUpdateStyle({ audiogramBgDataUrl: undefined })}>
+                  <Trash2 size={12} />
+                  {tr('حذف عکس', 'Remove')}
+                </button>
+              )}
+              <input
+                ref={audiogramBgRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    const dataUrl = await resizeImageToDataUrl(f, 1080);
+                    onUpdateStyle({ audiogramBgDataUrl: dataUrl });
+                    flashSaved(tr('عکس پس‌زمینه پادکست اعمال شد!', 'Podcast cover image applied!'));
+                  } catch {
+                    // ignore
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </div>
+          </div>
+        )}
 
         {savedMsg && <div className="inline-toast success">{savedMsg}</div>}
       </div>
@@ -1115,6 +1445,54 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Auto Jump-Cut Silence Removal */}
+        {project.cues.length > 0 && (
+          <div className="trim-box">
+            <label className="switch-label">
+              <input
+                type="checkbox"
+                checked={jumpCutEnabled}
+                onChange={(e) => onJumpCutChange(e.target.checked, jumpCutThresholdSec)}
+                disabled={burning}
+              />
+              <span>
+                <Scissors size={13} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} />
+                {tr('حذف خودکار سکوت‌ها و مکث‌ها (Auto Jump-Cut — ریتم سریع ریلز)', 'Auto Jump-Cut Silence Removal (Tight Reels Pacing)')}
+              </span>
+            </label>
+            {jumpCutEnabled && (
+              <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="btn-row wrap">
+                  {(
+                    [
+                      [0.45, tr('خیلی سریع (۰.۴۵ ثانیه)', 'Aggressive (0.45s)')],
+                      [0.65, tr('استاندارد ریلز (۰.۶۵ ثانیه)', 'Standard Reels (0.65s)')],
+                      [0.95, tr('طبیعی (۰.۹۵ ثانیه)', 'Natural (0.95s)')],
+                    ] as const
+                  ).map(([thr, lbl]) => (
+                    <button
+                      key={thr}
+                      type="button"
+                      className={`pill-btn ${Math.abs(jumpCutThresholdSec - thr) < 0.05 ? 'active' : ''}`}
+                      onClick={() => onJumpCutChange(true, thr)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <span className="muted-p" style={{ fontSize: 12 }}>
+                  {jumpCutPreview.savedSec >= 0.25
+                    ? tr(
+                        `✂️ ${jumpCutPreview.savedSec.toFixed(1)} ثانیه سکوت حذف می‌شود (${formatShortTime(jumpCutPreview.originalDurationSec)} ← ${formatShortTime(jumpCutPreview.outputDurationSec)})`,
+                        `✂️ Removes ${jumpCutPreview.savedSec.toFixed(1)}s of silence (${formatShortTime(jumpCutPreview.originalDurationSec)} → ${formatShortTime(jumpCutPreview.outputDurationSec)})`
+                      )
+                    : tr('سکوت طولانی قابل حذفی در این ویدیو پیدا نشد.', 'No long silent pauses found in this clip.')}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -1267,18 +1645,20 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
 
         {burnError && <div className="error-banner">{burnError}</div>}
 
-        <div className="btn-row">
+        <div className="btn-row wrap">
           {!burning ? (
             <button
               type="button"
               className="btn btn-accent full"
-              disabled={!mediaBlob || !project.isVideo || !project.cues.length}
+              disabled={!mediaBlob || !project.cues.length}
               onClick={handleStartHardsub}
             >
               <Video size={16} />
-              {burnTranslateMode === 'none'
-                ? tr('ساخت و دانلود ویدیوی زیرنویس‌دار', 'Render & Download Hardsub Video')
-                : tr('ترجمه خودکار و ساخت ویدیوی زیرنویس‌دار', 'Auto-Translate & Render Hardsub Video')}
+              {!project.isVideo
+                ? tr('ساخت ویدیوی پادکست با موج صدا و زیرنویس (Audiogram MP4)', 'Render Podcast Video with Waveform & Subtitles (Audiogram MP4)')
+                : burnTranslateMode === 'none'
+                  ? tr('ساخت و دانلود ویدیوی زیرنویس‌دار', 'Render & Download Hardsub Video')
+                  : tr('ترجمه خودکار و ساخت ویدیوی زیرنویس‌دار', 'Auto-Translate & Render Hardsub Video')}
             </button>
           ) : (
             <button type="button" className="btn btn-danger full" onClick={() => abortRef.current?.abort()}>
@@ -1286,6 +1666,32 @@ export const StyleAndExportPanel: React.FC<StyleAndExportPanelProps> = ({
               {tr('لغو ساخت ویدیو', 'Cancel Render')}
             </button>
           )}
+
+          {mediaBlob && !burning && (
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              style={{ flex: 1 }}
+              onClick={async () => {
+                const ext = project.fileName?.split('.').pop() || (project.isVideo ? 'mp4' : 'm4a');
+                await downloadBlobSmart(mediaBlob, `${safeBaseName}-raw.${ext}`);
+                flashSaved(tr('فایل خام اصلی در حافظه/گالری ذخیره شد!', 'Original raw media saved!'));
+              }}
+            >
+              <Download size={14} />
+              {tr('ذخیره ویدیوی/صدای خام بدون زیرنویس', 'Save Raw Original File')}
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-sm btn-secondary"
+            style={{ flex: 1 }}
+            onClick={onOpenCoverMaker}
+          >
+            <ImageIcon size={14} />
+            {tr('ساخت کاور ریلز / تامبنیل یوتیوب', 'Reels Cover / Thumbnail Maker')}
+          </button>
         </div>
       </div>
 

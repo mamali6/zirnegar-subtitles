@@ -44,11 +44,13 @@ import {
   saveProject,
   saveProjectMedia,
 } from './storage/db';
-import { getAndroidBridge } from './utils/fileDownload';
+import { downloadBlobSmart, getAndroidBridge } from './utils/fileDownload';
 import {
   isAndroidDownloaderAvailable,
   startNativeVideoDownload,
 } from './utils/nativeDownloader';
+import { applyDictionaryToCues, getAutoApplyDictionary } from './utils/customDictionary';
+import { getDefaultBrandKitStyle } from './utils/savedStyles';
 import { acquireWakeLock } from './utils/wakeLock';
 import {
   LauncherView,
@@ -62,6 +64,8 @@ import { TranslatePanel } from './components/TranslatePanel';
 import { StyleAndExportPanel } from './components/StyleAndExportPanel';
 import { ModelsModal } from './components/ModelsModal';
 import { BatchQueueModal } from './components/BatchQueueModal';
+import { CoverMakerModal } from './components/CoverMakerModal';
+import { TeleprompterModal } from './components/TeleprompterModal';
 import { listAndLoadCustomFonts } from './utils/customFonts';
 
 type StudioTab = 'cues' | 'translate' | 'style' | 'export';
@@ -109,8 +113,12 @@ export default function App() {
   const [translatingCueId, setTranslatingCueId] = useState<number | null>(null);
   const [showModels, setShowModels] = useState(false);
   const [showBatch, setShowBatch] = useState(false);
+  const [showCoverMaker, setShowCoverMaker] = useState(false);
+  const [showTeleprompter, setShowTeleprompter] = useState(false);
   const [trimStartSec, setTrimStartSec] = useState(0);
   const [trimEndSec, setTrimEndSec] = useState(0);
+  const [jumpCutEnabled, setJumpCutEnabled] = useState(false);
+  const [jumpCutThresholdSec, setJumpCutThresholdSec] = useState(0.65);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('zirnegar-theme');
@@ -182,6 +190,7 @@ export default function App() {
     setCanvasFitMode('fit-blur');
     setTrimStartSec(0);
     setTrimEndSec(0);
+    setJumpCutEnabled(false);
     if (directBlob !== undefined) {
       setMediaBlob(directBlob);
     } else {
@@ -210,6 +219,9 @@ export default function App() {
         setDownloadProgress(null);
 
         let cues = buildSubtitleCues(res.words, res.durationSec, spec.segmentPreset);
+        if (getAutoApplyDictionary()) {
+          cues = applyDictionaryToCues(cues).cues;
+        }
         let originalCues: SubtitleCue[] | undefined;
         let translatedLang: string | undefined;
         let bilingualMode = false;
@@ -229,6 +241,7 @@ export default function App() {
           bilingualMode = spec.bilingual;
         }
 
+        const brandDefault = getDefaultBrandKitStyle();
         const now = Date.now();
         const project: SubtitleProject = {
           id: uid(),
@@ -243,11 +256,13 @@ export default function App() {
           cues,
           originalCues,
           words: res.words,
-          style: {
-            ...DEFAULT_STYLE_CONFIG,
-            ...(spec.segmentPreset === 'reels' ? { preset: 'reels', fontSizePct: 5.6, yPositionPct: 16 } : {}),
-            ...(bilingualMode ? { preset: 'bilingual' } : {}),
-          },
+          style: brandDefault
+            ? { ...DEFAULT_STYLE_CONFIG, ...brandDefault }
+            : {
+                ...DEFAULT_STYLE_CONFIG,
+                ...(spec.segmentPreset === 'reels' ? { preset: 'reels', fontSizePct: 5.6, yPositionPct: 16 } : {}),
+                ...(bilingualMode ? { preset: 'bilingual' } : {}),
+              },
           createdAt: now,
           updatedAt: now,
         };
@@ -317,6 +332,10 @@ export default function App() {
         activeDownloadCancelRef.current = null;
         setCanCancelBusy(false);
         await wake.release();
+
+        if (spec.saveRawToGallery) {
+          await downloadBlobSmart(downloaded.file, downloaded.file.name).catch(() => {});
+        }
 
         // Feed downloaded video straight into offline TinyASR + optional TinyTranslate studio pipeline
         await handleStartAutoSubtitle({
@@ -885,6 +904,7 @@ export default function App() {
               setProjects((prev) => prev.filter((p) => p.id !== id));
             }}
             onOpenModels={() => setShowModels(true)}
+            onOpenTeleprompter={() => setShowTeleprompter(true)}
           />
         ) : (
           <div className="active-studio-wrap">
@@ -909,6 +929,7 @@ export default function App() {
               <div className="studio-stage-col">
                 <VideoStage
                   projectId={activeProject.id}
+                  projectTitle={activeProject.title}
                   mediaBlob={mediaBlob}
                   mediaUrl={mediaUrl}
                   isVideo={activeProject.isVideo}
@@ -918,6 +939,8 @@ export default function App() {
                   canvasFitMode={canvasFitMode}
                   trimStartSec={trimStartSec}
                   trimEndSec={trimEndSec}
+                  jumpCutEnabled={jumpCutEnabled}
+                  jumpCutThresholdSec={jumpCutThresholdSec}
                   currentTime={currentTime}
                   duration={activeProject.durationSec}
                   selectedCueId={selectedCueId}
@@ -1063,6 +1086,13 @@ export default function App() {
                     canvasFitMode={canvasFitMode}
                     trimStartSec={trimStartSec}
                     trimEndSec={trimEndSec}
+                    jumpCutEnabled={jumpCutEnabled}
+                    jumpCutThresholdSec={jumpCutThresholdSec}
+                    onJumpCutChange={(en, thr) => {
+                      setJumpCutEnabled(en);
+                      setJumpCutThresholdSec(thr);
+                    }}
+                    onOpenCoverMaker={() => setShowCoverMaker(true)}
                     onTrimChange={(s, e) => {
                       setTrimStartSec(s);
                       setTrimEndSec(e);
@@ -1191,6 +1221,33 @@ export default function App() {
         <BatchQueueModal
           onClose={() => setShowBatch(false)}
           onDownloadProgress={setDownloadProgress}
+        />
+      )}
+
+      {showCoverMaker && activeProject && (
+        <CoverMakerModal
+          projectTitle={activeProject.title}
+          videoEl={activeProject.isVideo ? videoRef.current : null}
+          style={activeProject.style}
+          defaultHook={activeProject.style.topLabelText || activeProject.cues[0]?.text}
+          onClose={() => setShowCoverMaker(false)}
+        />
+      )}
+
+      {showTeleprompter && (
+        <TeleprompterModal
+          onClose={() => setShowTeleprompter(false)}
+          onRecordedFile={(file) => {
+            setShowTeleprompter(false);
+            handleStartAutoSubtitle({
+              file,
+              speechLang: 'auto',
+              segmentPreset: 'reels',
+              autoTranslate: false,
+              translateTarget: 'fa',
+              bilingual: false,
+            });
+          }}
         />
       )}
     </div>

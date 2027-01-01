@@ -7,9 +7,11 @@ import {
   Repeat,
   RotateCcw,
   RotateCw,
+  Scissors,
   Upload,
   Volume2,
   VolumeX,
+  ZoomIn,
 } from 'lucide-react';
 import {
   type AspectRatioMode,
@@ -20,13 +22,21 @@ import {
   type SubtitleStyleConfig,
 } from '../types';
 import { analyzeCueQuality, formatShortTime } from '../subtitles/formats';
-import { drawSubtitleOnCanvas } from '../subtitles/hardsub';
+import {
+  computeDynamicZoomScale,
+  drawAudiogramFrame,
+  drawSubtitleOnCanvas,
+  getCachedOverlayImage,
+  preloadOverlayImage,
+} from '../subtitles/hardsub';
+import { computeJumpCutPlan } from '../utils/jumpCut';
 import { playCaptionSfxPreview } from '../utils/audioFx';
 import { extractWaveformPeaks } from '../utils/waveform';
 import { useI18n } from '../i18n';
 
 interface VideoStageProps {
   projectId: string;
+  projectTitle?: string;
   mediaBlob: Blob | null;
   mediaUrl: string | null;
   isVideo: boolean;
@@ -36,6 +46,8 @@ interface VideoStageProps {
   canvasFitMode?: CanvasFitMode;
   trimStartSec: number;
   trimEndSec: number;
+  jumpCutEnabled?: boolean;
+  jumpCutThresholdSec?: number;
   currentTime: number;
   duration: number;
   selectedCueId: number | null;
@@ -53,6 +65,7 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export const VideoStage: React.FC<VideoStageProps> = ({
   projectId,
+  projectTitle,
   mediaBlob,
   mediaUrl,
   isVideo,
@@ -62,6 +75,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   canvasFitMode = 'fit-blur',
   trimStartSec,
   trimEndSec,
+  jumpCutEnabled = false,
+  jumpCutThresholdSec = 0.65,
   currentTime,
   duration,
   selectedCueId,
@@ -84,6 +99,8 @@ export const VideoStage: React.FC<VideoStageProps> = ({
   const [loopCue, setLoopCue] = useState(false);
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [dragMoveMode, setDragMoveMode] = useState(false);
+  const [timelineZoom, setTimelineZoom] = useState<1 | 2 | 4>(1);
+  const [jumpCutPreviewSkip, setJumpCutPreviewSkip] = useState(false);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [videoDims, setVideoDims] = useState<{ w: number; h: number } | null>(null);
   const [videoBoxCss, setVideoBoxCss] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -159,11 +176,39 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     return cues[0] || null;
   }, [activeCue, cues, selectedCueId]);
 
+  useEffect(() => {
+    preloadOverlayImage(style.logoDataUrl).then(() => setStageTick((n) => n + 1));
+    preloadOverlayImage(style.audiogramBgDataUrl).then(() => setStageTick((n) => n + 1));
+  }, [style.logoDataUrl, style.audiogramBgDataUrl]);
+
   const effectiveDuration = useMemo(() => {
     if (duration > 0) return duration;
     const lastEnd = cues.reduce((m, c) => Math.max(m, c.end), 0);
     return Math.max(10, lastEnd);
   }, [duration, cues]);
+
+  const jumpCutPlan = useMemo(() => {
+    if (!jumpCutEnabled && !jumpCutPreviewSkip) return null;
+    const end = trimEndSec > 0 ? trimEndSec : effectiveDuration;
+    return computeJumpCutPlan(cues, trimStartSec, end, jumpCutThresholdSec);
+  }, [cues, effectiveDuration, jumpCutEnabled, jumpCutPreviewSkip, jumpCutThresholdSec, trimEndSec, trimStartSec]);
+
+  // Live Jump-Cut silence skip during playback
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !playing || !jumpCutPlan || (!jumpCutPreviewSkip && !jumpCutEnabled)) return;
+    for (const gap of jumpCutPlan.silenceGaps) {
+      if (currentTime >= gap.start + 0.04 && currentTime < gap.end - 0.05) {
+        vid.currentTime = gap.end;
+        break;
+      }
+    }
+  }, [currentTime, jumpCutEnabled, jumpCutPlan, jumpCutPreviewSkip, playing, videoRef]);
+
+  const liveZoomScale = useMemo(
+    () => (isVideo ? computeDynamicZoomScale(currentTime, cues, style) : 1),
+    [cues, currentTime, isVideo, style]
+  );
 
   useEffect(() => {
     let raf = 0;
@@ -225,7 +270,18 @@ export const VideoStage: React.FC<VideoStageProps> = ({
           ctx.rect(drawX, drawY, drawW, drawH);
           ctx.clip();
           ctx.translate(drawX, drawY);
-          drawSubtitleOnCanvas(ctx, drawW, drawH, cueToShow, t, style, nextCue);
+          if (!isVideo && mediaUrl) {
+            const bars = Array.from({ length: 28 }, (_, bi) => {
+              const pIdx = Math.min(waveformPeaks.length - 1, Math.floor(((t / Math.max(1, effectiveDuration)) * waveformPeaks.length + bi * 0.4) % Math.max(1, waveformPeaks.length)));
+              const baseAmp = waveformPeaks[pIdx] || 0.25;
+              return playing
+                ? Math.min(1, 0.14 + baseAmp * (0.65 + 0.35 * Math.sin(t * 7 + bi * 0.6)))
+                : Math.min(0.85, 0.18 + baseAmp * 0.65);
+            });
+            const coverImg = style.audiogramBgDataUrl ? getCachedOverlayImage(style.audiogramBgDataUrl) : null;
+            drawAudiogramFrame(ctx, drawW, drawH, t, bars, style, projectTitle, coverImg);
+          }
+          drawSubtitleOnCanvas(ctx, drawW, drawH, cueToShow, t, style, nextCue, null, t / Math.max(0.1, effectiveDuration));
           ctx.restore();
         }
       }
@@ -235,7 +291,7 @@ export const VideoStage: React.FC<VideoStageProps> = ({
     };
     render();
     return () => cancelAnimationFrame(raf);
-  }, [cues, currentTime, playing, previewCue, style, videoRef, aspectPreview, isVideo, videoDims, stageTick]);
+  }, [cues, currentTime, effectiveDuration, mediaUrl, playing, previewCue, projectTitle, style, videoRef, aspectPreview, isVideo, videoDims, stageTick, waveformPeaks]);
 
   useEffect(() => {
     const vid = videoRef.current;
@@ -325,6 +381,11 @@ export const VideoStage: React.FC<VideoStageProps> = ({
             playsInline
             muted={muted}
             className={`stage-video ${aspectPreview !== 'original' && canvasFitMode === 'fill-crop' ? 'fill-crop' : ''}`}
+            style={
+              liveZoomScale > 1.001
+                ? { transform: `scale(${liveZoomScale.toFixed(4)})`, transition: 'transform 120ms ease-out' }
+                : undefined
+            }
             onClick={togglePlay}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
@@ -600,10 +661,37 @@ export const VideoStage: React.FC<VideoStageProps> = ({
       </div>
 
       {/* Visual Audio Waveform + Drag-to-Resize Cue Timeline */}
+      <div className="timeline-header-strip">
+        <span className="mini-label">
+          {tr('تایم‌لاین موج صدا (لبه‌های زیرنویس را بکشید)', 'Waveform Timeline (drag cue edges)')}
+        </span>
+        <div className="btn-row" style={{ gap: 5 }}>
+          <button
+            type="button"
+            className={`pill-btn ${jumpCutPreviewSkip || jumpCutEnabled ? 'active' : ''}`}
+            onClick={() => setJumpCutPreviewSkip((v) => !v)}
+            title={tr('پرش خودکار از روی سکوت‌ها هنگام پخش (Jump-Cut)', 'Skip silent gaps live during playback')}
+          >
+            <Scissors size={12} />
+            {tr('پرش سکوت', 'Skip Silence')}
+          </button>
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={() => setTimelineZoom((z) => (z === 1 ? 2 : z === 2 ? 4 : 1))}
+            title={tr('بزرگ‌نمایی تایم‌لاین موج صدا', 'Zoom waveform timeline')}
+          >
+            <ZoomIn size={12} />
+            {timelineZoom}×
+          </button>
+        </div>
+      </div>
+
       <div className="timeline-track-wrap" dir="ltr">
         <div
           ref={timelineRef}
           className="timeline-track waveform-enabled"
+          style={{ width: `${timelineZoom * 100}%` }}
           onClick={handleTimelineClick}
           title="کلیک برای پرش — بلوک‌های زیرنویس یا لبه‌هایشان را برای تنظیم زمان بکشید"
         >
@@ -615,6 +703,20 @@ export const VideoStage: React.FC<VideoStageProps> = ({
               ))}
             </div>
           )}
+
+          {/* Visual Silence Gaps (Jump-Cut cut zones) */}
+          {jumpCutPlan &&
+            jumpCutPlan.silenceGaps.map((g, gi) => (
+              <div
+                key={`sg_${gi}`}
+                className="timeline-silence-cut"
+                style={{
+                  left: `${Math.min(100, (g.start / effectiveDuration) * 100)}%`,
+                  width: `${Math.max(0.4, ((g.end - g.start) / effectiveDuration) * 100)}%`,
+                }}
+                title={tr(`سکوت (${(g.end - g.start).toFixed(1)} ثانیه — حذف در Jump-Cut)`, `Silence (${(g.end - g.start).toFixed(1)}s — cut in Jump-Cut)`)}
+              />
+            ))}
 
           {/* Optional Trim Mask */}
           {hasTrim && (

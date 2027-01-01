@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpToLine,
+  BookA,
   CheckSquare,
   Clock,
   Combine,
@@ -27,6 +28,16 @@ import {
 } from 'lucide-react';
 import { SPEAKER_COLORS, type SubtitleCue, type SubtitleStyleConfig, type TranscriptWord } from '../types';
 import { autoAddEmojisToCues, clearAllEmojisFromCues, QUICK_EMOJIS } from '../utils/autoEmoji';
+import {
+  addDictionaryRule,
+  applyDictionaryToCues,
+  deleteDictionaryRule,
+  type DictionaryRule,
+  getAutoApplyDictionary,
+  loadDictionaryRules,
+  setAutoApplyDictionary,
+  toggleDictionaryRule,
+} from '../utils/customDictionary';
 import { renderCueToTransparentPng } from '../subtitles/hardsub';
 import { downloadBlobSmart } from '../utils/fileDownload';
 import {
@@ -98,6 +109,11 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [emojiPickerCueId, setEmojiPickerCueId] = useState<number | null>(null);
   const [starPickerCueId, setStarPickerCueId] = useState<number | null>(null);
+  const [showDict, setShowDict] = useState(false);
+  const [dictRules, setDictRules] = useState<DictionaryRule[]>(() => loadDictionaryRules());
+  const [dictAutoApply, setDictAutoApply] = useState<boolean>(() => getAutoApplyDictionary());
+  const [newDictFrom, setNewDictFrom] = useState('');
+  const [newDictTo, setNewDictTo] = useState('');
 
   const toggleSelectId = (id: number) => {
     setSelectedIds((prev) => {
@@ -305,6 +321,15 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
           </button>
           <button
             type="button"
+            className={`pill-btn ${showDict ? 'active' : ''}`}
+            onClick={() => setShowDict((v) => !v)}
+            title={tr('واژه‌نامه اختصاصی و اصلاح خودکار دائمی', 'Custom Auto-Correct Dictionary')}
+          >
+            <BookA size={13} />
+            {tr('واژه‌نامه', 'Dictionary')}
+          </button>
+          <button
+            type="button"
             className={`pill-btn ${showTimingTools ? 'active' : ''}`}
             onClick={() => setShowTimingTools((v) => !v)}
             title={tr('همگام‌سازی و شیفت زمان', 'Sync & Time Shift')}
@@ -408,6 +433,96 @@ export const CueEditorPanel: React.FC<CueEditorPanelProps> = ({
             </div>
           )}
         </div>
+
+        {showDict && (
+          <div className="collapsible-box">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 12.5 }}>
+                <BookA size={13} style={{ verticalAlign: 'middle', marginInlineEnd: 5 }} />
+                {tr('واژه‌نامه اصلاح خودکار (نام برندها و کلمات پرتکرار)', 'Custom Dictionary (Auto-Correct Brand & Recurring Words)')}
+              </strong>
+              <label className="switch-label" style={{ fontSize: 11.5 }}>
+                <input
+                  type="checkbox"
+                  checked={dictAutoApply}
+                  onChange={(e) => {
+                    setDictAutoApply(e.target.checked);
+                    setAutoApplyDictionary(e.target.checked);
+                  }}
+                />
+                <span>{tr('اعمال خودکار روی پروژه‌های جدید', 'Auto-apply on new transcriptions')}</span>
+              </label>
+            </div>
+            <div className="inline-form">
+              <input
+                type="text"
+                dir="auto"
+                placeholder={tr('غلط رایج (مثلاً: چت جی پی تی)', 'Wrong word (e.g. chat gpt)')}
+                value={newDictFrom}
+                onChange={(e) => setNewDictFrom(e.target.value)}
+              />
+              <input
+                type="text"
+                dir="auto"
+                placeholder={tr('اصلاح درست (مثلاً: ChatGPT)', 'Correct form (e.g. ChatGPT)')}
+                value={newDictTo}
+                onChange={(e) => setNewDictTo(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  if (!newDictFrom.trim()) return;
+                  setDictRules(addDictionaryRule(newDictFrom, newDictTo));
+                  setNewDictFrom('');
+                  setNewDictTo('');
+                }}
+              >
+                <Plus size={13} />
+                {tr('افزودن', 'Add')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={() => {
+                  const res = applyDictionaryToCues(cues, dictRules);
+                  if (res.count === 0) {
+                    flashNotice(tr('موردی از واژه‌نامه در این زیرنویس پیدا نشد.', 'No dictionary matches found in this project.'));
+                  } else {
+                    onChangeCues(res.cues, 'اعمال واژه‌نامه');
+                    flashNotice(tr(`${res.count} کلمه با واژه‌نامه اختصاصی اصلاح شد!`, `Fixed ${res.count} occurrences from dictionary!`));
+                  }
+                }}
+              >
+                {tr('اعمال روی این پروژه', 'Apply Now')}
+              </button>
+            </div>
+            <div className="dict-rules-list">
+              {dictRules.map((r) => (
+                <div key={r.id} className={`dict-rule-chip ${r.enabled ? '' : 'disabled'}`}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={r.enabled}
+                      onChange={() => setDictRules(toggleDictionaryRule(r.id))}
+                    />
+                    <span>{r.from}</span>
+                    <span style={{ opacity: 0.6 }}>→</span>
+                    <strong>{r.to}</strong>
+                  </label>
+                  <button
+                    type="button"
+                    className="icon-btn-xs"
+                    onClick={() => setDictRules(deleteDictionaryRule(r.id))}
+                    aria-label={tr('حذف قاعده', 'Delete rule')}
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {showReplace && (
           <div className="collapsible-box">

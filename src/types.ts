@@ -184,6 +184,22 @@ export interface SubtitleStyleConfig {
   strikethrough?: boolean;
   /** Optional custom sender name for WhatsApp Notification frame */
   notifSender?: string;
+  /** PNG / Image Brand Logo Watermark */
+  logoDataUrl?: string;
+  logoPosition?: 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
+  logoSizePct?: number; // 6 to 24 (default 12)
+  logoOpacity?: number; // 0.2 to 1 (default 0.9)
+  /** Video Progress Bar Overlay */
+  progressBarEnabled?: boolean;
+  progressBarPosition?: 'top' | 'bottom';
+  progressBarColor?: string;
+  progressBarHeightPx?: number; // 4 to 16 (default 7)
+  /** Dynamic Auto Punch-in Zoom on hook & emphasis cues */
+  autoZoomEnabled?: boolean;
+  autoZoomIntensity?: number; // 1.04 to 1.16 (default 1.09)
+  /** Audiogram background theme for audio-only podcast projects */
+  audiogramTheme?: 'indigo' | 'sunset' | 'emerald' | 'rose' | 'obsidian';
+  audiogramBgDataUrl?: string;
 }
 
 export interface SubtitleProject {

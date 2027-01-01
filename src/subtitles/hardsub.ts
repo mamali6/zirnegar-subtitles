@@ -16,6 +16,12 @@ import {
   type TranscriptWord,
 } from '../types';
 import { processAudioWithDenoiseAndSfx } from '../utils/audioFx';
+import {
+  computeJumpCutPlan,
+  mapOutputTimeToSource,
+  remapCuesForJumpCut,
+  spliceAudioForJumpCut,
+} from '../utils/jumpCut';
 
 export type HardsubBitrate = 'compact' | 'standard' | 'high';
 export type HardsubEngineMode = 'auto-mp4' | 'compat';
@@ -30,8 +36,73 @@ export interface HardsubRenderOptions {
   trimEndSec?: number;
   bgMusicBlob?: Blob | null;
   bgMusicVolume?: number;
+  jumpCutEnabled?: boolean;
+  jumpCutThresholdSec?: number;
+  isAudioOnly?: boolean;
+  audiogramTitle?: string;
   onProgress?: (ratio: number, currentSec: number, totalSec: number, engineLabel?: string) => void;
   signal?: AbortSignal;
+}
+
+const overlayImageCache = new Map<string, HTMLImageElement>();
+
+export function getCachedOverlayImage(dataUrl: string): HTMLImageElement | null {
+  if (!dataUrl) return null;
+  const cached = overlayImageCache.get(dataUrl);
+  if (cached) return cached.complete && cached.naturalWidth > 0 ? cached : null;
+  const img = new Image();
+  img.src = dataUrl;
+  overlayImageCache.set(dataUrl, img);
+  return null;
+}
+
+export function preloadOverlayImage(dataUrl?: string): Promise<HTMLImageElement | null> {
+  if (!dataUrl) return Promise.resolve(null);
+  const existing = overlayImageCache.get(dataUrl);
+  if (existing && existing.complete && existing.naturalWidth > 0) return Promise.resolve(existing);
+  return new Promise((resolve) => {
+    const img = existing || new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    if (!existing) {
+      img.src = dataUrl;
+      overlayImageCache.set(dataUrl, img);
+    }
+  });
+}
+
+/**
+ * Computes smooth cubic punch-in zoom scale (1.0 .. autoZoomIntensity) for dynamic Reels pacing.
+ * Zooms in smoothly during the opening Hook seconds, on cues with an emphasized keyword (`highlightWord`),
+ * or on every 3rd cue so viewers stay visually engaged!
+ */
+export function computeDynamicZoomScale(
+  currentTime: number,
+  cues: SubtitleCue[],
+  style: SubtitleStyleConfig
+): number {
+  if (!style.autoZoomEnabled) return 1;
+  const maxScale = Math.max(1.03, Math.min(1.18, style.autoZoomIntensity || 1.09));
+  const idx = cues.findIndex((c) => !c.hidden && currentTime >= c.start - 0.05 && currentTime <= c.end + 0.08);
+  if (idx < 0) return 1;
+  const cue = cues[idx];
+
+  const isHook = style.hookEndSec && style.hookEndSec > 0 ? currentTime < style.hookEndSec : idx === 0;
+  const shouldZoom = isHook || Boolean(cue.highlightWord?.trim()) || idx % 3 === 1;
+  if (!shouldZoom) return 1;
+
+  const span = Math.max(0.25, cue.end - cue.start);
+  const localT = Math.max(0, Math.min(span, currentTime - cue.start));
+  const ramp = Math.min(0.28, span * 0.25);
+  let env = 1;
+  if (localT < ramp) {
+    const p = localT / ramp;
+    env = 1 - Math.pow(1 - p, 3);
+  } else if (localT > span - ramp) {
+    const p = (span - localT) / ramp;
+    env = 1 - Math.pow(1 - p, 3);
+  }
+  return 1 + (maxScale - 1) * Math.max(0, Math.min(1, env));
 }
 
 interface TimedWord {
@@ -684,9 +755,47 @@ export function drawSubtitleOnCanvas(
   currentTime: number,
   style: SubtitleStyleConfig,
   nextCue?: SubtitleCue | null,
-  bgCanvas?: HTMLCanvasElement | null
+  bgCanvas?: HTMLCanvasElement | null,
+  progressRatio?: number
 ) {
-  // 0) Top Pinned Header Label (Captiono-style top glass/gold/gradient title)
+  // 0) Video Progress Bar Overlay (top or bottom edge)
+  if (style.progressBarEnabled && typeof progressRatio === 'number' && Number.isFinite(progressRatio)) {
+    const barH = Math.max(3, Math.round((style.progressBarHeightPx || 7) * (Math.min(w, h) / 720)));
+    const barY = (style.progressBarPosition || 'bottom') === 'top' ? 0 : h - barH;
+    const clamped = Math.max(0, Math.min(1, progressRatio));
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(0, barY, w, barH);
+    ctx.fillStyle = style.progressBarColor || style.highlightColor || '#facc15';
+    ctx.shadowColor = style.progressBarColor || '#facc15';
+    ctx.shadowBlur = 8;
+    ctx.fillRect(0, barY, Math.round(w * clamped), barH);
+    ctx.restore();
+  }
+
+  // 0b) PNG Brand Logo Watermark
+  if (style.logoDataUrl) {
+    const logoImg = getCachedOverlayImage(style.logoDataUrl);
+    if (logoImg) {
+      ctx.save();
+      const baseDim = Math.min(w, h);
+      const targetMax = Math.max(28, Math.round(baseDim * ((style.logoSizePct || 12) / 100)));
+      const aspect = logoImg.naturalWidth / Math.max(1, logoImg.naturalHeight);
+      const drawW = aspect >= 1 ? targetMax : Math.round(targetMax * aspect);
+      const drawH = aspect >= 1 ? Math.round(targetMax / aspect) : targetMax;
+      const margin = Math.round(baseDim * 0.035);
+      const pos = style.logoPosition || 'top-right';
+      const lx = pos.endsWith('left') ? margin : w - margin - drawW;
+      const ly = pos.startsWith('top') ? margin : h - margin - drawH;
+      ctx.globalAlpha = Math.max(0.15, Math.min(1, style.logoOpacity ?? 0.9));
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 8;
+      ctx.drawImage(logoImg, lx, ly, drawW, drawH);
+      ctx.restore();
+    }
+  }
+
+  // 0c) Top Pinned Header Label (Captiono-style top glass/gold/gradient title)
   if (style.topLabelText?.trim()) {
     drawTopPinnedLabel(ctx, w, h, style.topLabelText, style.topLabelStyle || 'glass', style.fontFamily, bgCanvas);
   }
@@ -1337,10 +1446,18 @@ function drawVideoFrameFitted(
   canvasW: number,
   canvasH: number,
   aspectRatio: AspectRatioMode,
-  fitMode: CanvasFitMode = 'fit-blur'
+  fitMode: CanvasFitMode = 'fit-blur',
+  zoomScale = 1
 ) {
+  ctx.save();
+  if (zoomScale > 1.001) {
+    ctx.translate(canvasW / 2, canvasH / 2);
+    ctx.scale(zoomScale, zoomScale);
+    ctx.translate(-canvasW / 2, -canvasH / 2);
+  }
   if (aspectRatio === 'original') {
     ctx.drawImage(video, 0, 0, canvasW, canvasH);
+    ctx.restore();
     return;
   }
 
@@ -1353,6 +1470,7 @@ function drawVideoFrameFitted(
   if (fitMode === 'fill-crop') {
     // Full-bleed center crop (Captiono Fill mode)
     ctx.drawImage(video, (canvasW - bgW) / 2, (canvasH - bgH) / 2, bgW, bgH);
+    ctx.restore();
     return;
   }
 
@@ -1366,6 +1484,7 @@ function drawVideoFrameFitted(
   const fgW = vw * containScale;
   const fgH = vh * containScale;
   ctx.drawImage(video, (canvasW - fgW) / 2, (canvasH - fgH) / 2, fgW, fgH);
+  ctx.restore();
 }
 
 async function seekVideoPrecise(video: HTMLVideoElement, timeSec: number): Promise<void> {
@@ -1554,24 +1673,46 @@ async function burnSubtitlesWebCodecsMp4(
     if (document.fonts?.ready) {
       await document.fonts.ready.catch(() => {});
     }
+    await preloadOverlayImage(options.style.logoDataUrl);
 
-    const totalFrames = Math.max(1, Math.ceil(clipDur * fps));
+    // Optional Auto Jump-Cut Silence Removal plan
+    const jcPlan = options.jumpCutEnabled
+      ? computeJumpCutPlan(cues, startSec, endSec, options.jumpCutThresholdSec || 0.65)
+      : null;
+    const useJumpCut = Boolean(jcPlan && jcPlan.savedSec >= 0.25 && jcPlan.segments.length > 0);
+    const outDuration = useJumpCut && jcPlan ? jcPlan.outputDurationSec : clipDur;
+    const renderCues = useJumpCut && jcPlan ? remapCuesForJumpCut(cues, jcPlan) : cues;
+
+    const totalFrames = Math.max(1, Math.ceil(outDuration * fps));
     const frameDurationUs = Math.round(1_000_000 / fps);
 
     for (let i = 0; i < totalFrames; i++) {
       if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
       if (encodeErr) throw encodeErr;
 
-      const t = Math.min(endSec, startSec + i / fps);
-      await seekVideoPrecise(video, t);
+      const outT = Math.min(outDuration, i / fps);
+      const srcT = useJumpCut && jcPlan ? mapOutputTimeToSource(jcPlan, outT) : Math.min(endSec, startSec + outT);
+      const cueEvalT = useJumpCut ? outT : srcT;
+      await seekVideoPrecise(video, srcT);
 
-      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio, options.canvasFitMode);
+      const zoomScale = computeDynamicZoomScale(cueEvalT, renderCues, options.style);
+      drawVideoFrameFitted(ctx, video, width, height, options.aspectRatio, options.canvasFitMode, zoomScale);
       if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
 
-      const cueIdx = cues.findIndex((c) => t >= c.start - 0.04 && t <= c.end + 0.06);
-      const cue = cueIdx >= 0 ? cues[cueIdx] : null;
-      const nextCue = cueIdx >= 0 && cueIdx + 1 < cues.length ? cues[cueIdx + 1] : null;
-      drawSubtitleOnCanvas(ctx, width, height, cue, t, options.style, nextCue, bgCanvas);
+      const cueIdx = renderCues.findIndex((c) => cueEvalT >= c.start - 0.04 && cueEvalT <= c.end + 0.06);
+      const cue = cueIdx >= 0 ? renderCues[cueIdx] : null;
+      const nextCue = cueIdx >= 0 && cueIdx + 1 < renderCues.length ? renderCues[cueIdx + 1] : null;
+      drawSubtitleOnCanvas(
+        ctx,
+        width,
+        height,
+        cue,
+        cueEvalT,
+        options.style,
+        nextCue,
+        bgCanvas,
+        outT / Math.max(0.1, outDuration)
+      );
 
       const frame = new VideoFrame(canvas, { timestamp: i * frameDurationUs, duration: frameDurationUs });
       videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
@@ -1582,7 +1723,12 @@ async function burnSubtitlesWebCodecsMp4(
       }
 
       if (i % 4 === 0 || i === totalFrames - 1) {
-        options.onProgress?.(Math.min(0.92, (i + 1) / totalFrames) * 0.92, t - startSec, clipDur, 'WebCodecs MP4');
+        options.onProgress?.(
+          Math.min(0.92, (i + 1) / totalFrames) * 0.92,
+          outT,
+          outDuration,
+          useJumpCut ? 'WebCodecs MP4 + Jump-Cut' : 'WebCodecs MP4'
+        );
       }
     }
 
@@ -1613,7 +1759,7 @@ async function burnSubtitlesWebCodecsMp4(
       }
 
       // Apply offline Voice Denoise DSP + mix Caption SFX + mix Background Music & resample to exact encoder sampleRate/channels!
-      const processedAudio = await processAudioWithDenoiseAndSfx(baseAudio, {
+      let processedAudio = await processAudioWithDenoiseAndSfx(baseAudio, {
         denoise: Boolean(options.style.voiceDenoise && decodedAudio),
         sfx: options.style.captionSfx || 'none',
         sfxVolume: options.style.sfxVolume ?? 0.35,
@@ -1625,6 +1771,10 @@ async function burnSubtitlesWebCodecsMp4(
         bgMusicBuffer,
         bgMusicVolume: options.bgMusicVolume ?? 0.18,
       });
+
+      if (useJumpCut && jcPlan) {
+        processedAudio = spliceAudioForJumpCut(processedAudio, jcPlan, startSec);
+      }
 
       const sr = processedAudio.sampleRate;
       const chunkSamples = audioCfg.muxCodec === 'opus' ? 960 : 1024;
@@ -1672,11 +1822,348 @@ async function burnSubtitlesWebCodecsMp4(
   }
 }
 
+const AUDIOGRAM_THEMES: Record<string, { c1: string; c2: string; c3: string; bar: string; accent: string }> = {
+  indigo: { c1: '#0f172a', c2: '#1e1b4b', c3: '#312e81', bar: '#818cf8', accent: '#38bdf8' },
+  sunset: { c1: '#1c1917', c2: '#431407', c3: '#7c2d12', bar: '#fb923c', accent: '#facc15' },
+  emerald: { c1: '#022c22', c2: '#064e3b', c3: '#065f46', bar: '#34d399', accent: '#a7f3d0' },
+  rose: { c1: '#1f0714', c2: '#4c0519', c3: '#881337', bar: '#fb7185', accent: '#f472b6' },
+  obsidian: { c1: '#09090b', c2: '#18181b', c3: '#27272a', bar: '#e4e4e7', accent: '#facc15' },
+};
+
+export function drawAudiogramFrame(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  t: number,
+  levels: number[],
+  style: SubtitleStyleConfig,
+  title?: string,
+  coverImg?: HTMLImageElement | null
+) {
+  const th = AUDIOGRAM_THEMES[style.audiogramTheme || 'indigo'] || AUDIOGRAM_THEMES.indigo;
+  if (coverImg && coverImg.complete && coverImg.naturalWidth > 0) {
+    const scale = Math.max(w / coverImg.naturalWidth, h / coverImg.naturalHeight) * (1.02 + Math.sin(t * 0.4) * 0.015);
+    const dw = coverImg.naturalWidth * scale;
+    const dh = coverImg.naturalHeight * scale;
+    ctx.drawImage(coverImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    ctx.fillStyle = 'rgba(5, 8, 18, 0.56)';
+    ctx.fillRect(0, 0, w, h);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, th.c1);
+    grad.addColorStop(0.55, th.c2);
+    grad.addColorStop(1, th.c3);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle animated glow orb behind visualizer
+    const orbX = w * (0.5 + Math.sin(t * 0.6) * 0.08);
+    const orbY = h * 0.36;
+    const rad = Math.min(w, h) * 0.45;
+    const rg = ctx.createRadialGradient(orbX, orbY, 10, orbX, orbY, rad);
+    rg.addColorStop(0, hexToRgba(th.accent, 0.28));
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Optional podcast title badge near upper area
+  if (title?.trim() && !style.topLabelText?.trim()) {
+    ctx.save();
+    const tSize = Math.max(18, Math.round(Math.min(w, h) * 0.034));
+    ctx.font = `800 ${tSize}px "${style.fontFamily}", Vazirmatn, sans-serif`;
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 10;
+    const clipped = title.trim().length > 42 ? title.trim().slice(0, 42) + '…' : title.trim();
+    ctx.fillText(clipped, w / 2, h * 0.14);
+    ctx.restore();
+  }
+
+  // Animated symmetric spectrum bars
+  const barCount = Math.max(16, levels.length);
+  const areaW = Math.min(w * 0.78, 680);
+  const startX = (w - areaW) / 2;
+  const centerY = h * 0.38;
+  const maxBarH = Math.min(h * 0.22, 180);
+  const slotW = areaW / barCount;
+  const barW = Math.max(4, slotW * 0.58);
+
+  ctx.save();
+  const barGrad = ctx.createLinearGradient(0, centerY - maxBarH / 2, 0, centerY + maxBarH / 2);
+  barGrad.addColorStop(0, th.accent);
+  barGrad.addColorStop(0.5, th.bar);
+  barGrad.addColorStop(1, th.accent);
+  ctx.fillStyle = barGrad;
+  ctx.shadowColor = th.accent;
+  ctx.shadowBlur = 14;
+  for (let i = 0; i < barCount; i++) {
+    const lv = Math.max(0.08, Math.min(1, levels[i] || 0.1));
+    const bh = Math.max(barW, Math.round(lv * maxBarH));
+    const bx = startX + i * slotW + (slotW - barW) / 2;
+    drawRoundedRect(ctx, bx, centerY - bh / 2, barW, bh, barW / 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export async function renderAudiogramToVideo(
+  audioBlob: Blob,
+  cues: SubtitleCue[],
+  options: HardsubRenderOptions
+): Promise<{ blob: Blob; ext: string }> {
+  if (!isWebCodecsMp4Supported()) {
+    throw new Error('ساخت ویدیو از فایل صوتی (Audiogram) نیازمند پشتیبانی WebCodecs مرورگر است.');
+  }
+
+  const ac = new AudioContext();
+  let decodedAudio: AudioBuffer;
+  try {
+    decodedAudio = await ac.decodeAudioData(await audioBlob.arrayBuffer());
+  } finally {
+    await ac.close().catch(() => {});
+  }
+
+  const fullDur = Math.max(0.5, decodedAudio.duration);
+  const startSec = Math.max(0, Math.min(fullDur - 0.2, options.trimStartSec || 0));
+  const endSec =
+    options.trimEndSec && options.trimEndSec > startSec + 0.2
+      ? Math.min(fullDur, options.trimEndSec)
+      : fullDur;
+  const clipDur = Math.max(0.2, endSec - startSec);
+
+  const chosenAspect = options.aspectRatio === 'original' ? '9:16' : options.aspectRatio;
+  const { w: width, h: height } = computeCanvasSize(720, 1280, chosenAspect);
+  const fps = 25;
+  const videoBitrate = options.bitrate === 'high' ? 6_000_000 : options.bitrate === 'compact' ? 1_800_000 : 3_200_000;
+
+  let chosenCodec = '';
+  for (const c of ['avc1.640028', 'avc1.4d002a', 'avc1.42001f']) {
+    const sup = await VideoEncoder.isConfigSupported({
+      codec: c,
+      width,
+      height,
+      bitrate: videoBitrate,
+      framerate: fps,
+    }).catch(() => ({ supported: false }));
+    if (sup.supported) {
+      chosenCodec = c;
+      break;
+    }
+  }
+  if (!chosenCodec) throw new Error('کدک ویدیو پشتیبانی نمی‌شود.');
+
+  let audioCfg: { muxCodec: 'aac' | 'opus'; webCodec: string; sampleRate: number; channels: number; bitrate: number } | null = null;
+  for (const cand of [
+    { muxCodec: 'aac' as const, webCodec: 'mp4a.40.2', sampleRate: 48000, channels: 2, bitrate: 128_000 },
+    { muxCodec: 'aac' as const, webCodec: 'mp4a.40.2', sampleRate: 44100, channels: 2, bitrate: 128_000 },
+    { muxCodec: 'opus' as const, webCodec: 'opus', sampleRate: 48000, channels: 2, bitrate: 128_000 },
+  ]) {
+    const sup = await AudioEncoder.isConfigSupported({
+      codec: cand.webCodec,
+      sampleRate: cand.sampleRate,
+      numberOfChannels: cand.channels,
+      bitrate: cand.bitrate,
+    }).catch(() => ({ supported: false }));
+    if (sup.supported) {
+      audioCfg = cand;
+      break;
+    }
+  }
+  if (!audioCfg) throw new Error('کدک صدا برای Audiogram پشتیبانی نمی‌شود.');
+
+  let bgMusicBuffer: AudioBuffer | null = null;
+  if (options.bgMusicBlob) {
+    try {
+      const mac = new AudioContext();
+      try {
+        bgMusicBuffer = await mac.decodeAudioData(await options.bgMusicBlob.arrayBuffer());
+      } finally {
+        await mac.close().catch(() => {});
+      }
+    } catch {
+      bgMusicBuffer = null;
+    }
+  }
+
+  const jcPlan = options.jumpCutEnabled
+    ? computeJumpCutPlan(cues, startSec, endSec, options.jumpCutThresholdSec || 0.65)
+    : null;
+  const useJumpCut = Boolean(jcPlan && jcPlan.savedSec >= 0.25 && jcPlan.segments.length > 0);
+  const outDuration = useJumpCut && jcPlan ? jcPlan.outputDurationSec : clipDur;
+  const renderCues = useJumpCut && jcPlan ? remapCuesForJumpCut(cues, jcPlan) : cues;
+
+  let processedAudio = await processAudioWithDenoiseAndSfx(decodedAudio, {
+    denoise: Boolean(options.style.voiceDenoise),
+    sfx: options.style.captionSfx || 'none',
+    sfxVolume: options.style.sfxVolume ?? 0.35,
+    cueStartTimesSec: cues.filter((c) => !c.hidden).map((c) => c.start),
+    trimStartSec: startSec,
+    trimEndSec: endSec,
+    targetSampleRate: audioCfg.sampleRate,
+    targetChannels: audioCfg.channels,
+    bgMusicBuffer,
+    bgMusicVolume: options.bgMusicVolume ?? 0.18,
+  });
+  if (useJumpCut && jcPlan) {
+    processedAudio = spliceAudioForJumpCut(processedAudio, jcPlan, startSec);
+  }
+
+  const target = new ArrayBufferTarget();
+  const muxer = new Muxer({
+    target,
+    video: { codec: 'avc', width, height },
+    audio: { codec: audioCfg.muxCodec, numberOfChannels: audioCfg.channels, sampleRate: audioCfg.sampleRate },
+    fastStart: 'in-memory',
+    firstTimestampBehavior: 'offset',
+  });
+
+  let encodeErr: Error | null = null;
+  const videoEncoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (e) => {
+      encodeErr = e instanceof Error ? e : new Error(String(e));
+    },
+  });
+  videoEncoder.configure({ codec: chosenCodec, width, height, bitrate: videoBitrate, framerate: fps });
+
+  const audioEncoder = new AudioEncoder({
+    output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+    error: (e) => {
+      encodeErr = e instanceof Error ? e : new Error(String(e));
+    },
+  });
+  audioEncoder.configure({
+    codec: audioCfg.webCodec,
+    sampleRate: audioCfg.sampleRate,
+    numberOfChannels: audioCfg.channels,
+    bitrate: audioCfg.bitrate,
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D unavailable');
+
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.width = width;
+  bgCanvas.height = height;
+  const bgCtx = bgCanvas.getContext('2d');
+
+  if (document.fonts?.ready) await document.fonts.ready.catch(() => {});
+  const [coverImg] = await Promise.all([
+    preloadOverlayImage(options.style.audiogramBgDataUrl),
+    preloadOverlayImage(options.style.logoDataUrl),
+  ]);
+
+  const pcm = processedAudio.getChannelData(0);
+  const sr = processedAudio.sampleRate;
+  const barCount = 32;
+  const totalFrames = Math.max(1, Math.ceil(outDuration * fps));
+  const frameDurationUs = Math.round(1_000_000 / fps);
+  const prevLevels = new Array<number>(barCount).fill(0.12);
+
+  for (let i = 0; i < totalFrames; i++) {
+    if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
+    if (encodeErr) throw encodeErr;
+
+    const outT = Math.min(outDuration, i / fps);
+    const cueEvalT = useJumpCut ? outT : startSec + outT;
+    const centerSample = Math.floor(outT * sr);
+    const winSamples = Math.max(256, Math.floor(sr / fps));
+
+    // Compute symmetric audio-reactive spectrum bars from PCM slice
+    const half = barCount / 2;
+    const subLen = Math.max(8, Math.floor(winSamples / half));
+    for (let b = 0; b < half; b++) {
+      let sumSq = 0;
+      const s0 = Math.max(0, centerSample + b * subLen);
+      const s1 = Math.min(pcm.length, s0 + subLen);
+      for (let k = s0; k < s1; k++) {
+        const v = pcm[k];
+        sumSq += v * v;
+      }
+      const rms = s1 > s0 ? Math.sqrt(sumSq / (s1 - s0)) : 0;
+      const shaped = Math.min(1, 0.1 + Math.pow(rms * 3.4, 0.72) * (0.65 + 0.35 * Math.sin(b * 0.7 + outT * 5)));
+      const idxL = half - 1 - b;
+      const idxR = half + b;
+      prevLevels[idxL] = prevLevels[idxL] * 0.55 + shaped * 0.45;
+      prevLevels[idxR] = prevLevels[idxR] * 0.55 + shaped * 0.45;
+    }
+
+    drawAudiogramFrame(ctx, width, height, outT, prevLevels, options.style, options.audiogramTitle, coverImg);
+    if (bgCtx) bgCtx.drawImage(canvas, 0, 0);
+
+    const cueIdx = renderCues.findIndex((c) => cueEvalT >= c.start - 0.04 && cueEvalT <= c.end + 0.06);
+    const cue = cueIdx >= 0 ? renderCues[cueIdx] : null;
+    const nextCue = cueIdx >= 0 && cueIdx + 1 < renderCues.length ? renderCues[cueIdx + 1] : null;
+    drawSubtitleOnCanvas(
+      ctx,
+      width,
+      height,
+      cue,
+      cueEvalT,
+      options.style,
+      nextCue,
+      bgCanvas,
+      outT / Math.max(0.1, outDuration)
+    );
+
+    const frame = new VideoFrame(canvas, { timestamp: i * frameDurationUs, duration: frameDurationUs });
+    videoEncoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+    frame.close();
+    if (videoEncoder.encodeQueueSize > 8) await videoEncoder.flush();
+
+    if (i % 4 === 0 || i === totalFrames - 1) {
+      options.onProgress?.(Math.min(0.92, (i + 1) / totalFrames) * 0.92, outT, outDuration, 'Audiogram MP4');
+    }
+  }
+
+  await videoEncoder.flush();
+  videoEncoder.close();
+
+  const chunkSamples = audioCfg.muxCodec === 'opus' ? 960 : 1024;
+  for (let pos = 0; pos < processedAudio.length; pos += chunkSamples) {
+    if (options.signal?.aborted) throw new Error('عملیات ساخت ویدیو لغو شد.');
+    if (encodeErr) throw encodeErr;
+    const count = Math.min(chunkSamples, processedAudio.length - pos);
+    const planar = new Float32Array(count * audioCfg.channels);
+    for (let ch = 0; ch < audioCfg.channels; ch++) {
+      const chData = processedAudio.getChannelData(Math.min(ch, processedAudio.numberOfChannels - 1));
+      planar.set(chData.subarray(pos, pos + count), ch * count);
+    }
+    const audioData = new AudioData({
+      format: 'f32-planar',
+      sampleRate: sr,
+      numberOfFrames: count,
+      numberOfChannels: audioCfg.channels,
+      timestamp: Math.round((pos / sr) * 1_000_000),
+      data: planar,
+    });
+    audioEncoder.encode(audioData);
+    audioData.close();
+    if (audioEncoder.encodeQueueSize > 16) await audioEncoder.flush();
+  }
+  await audioEncoder.flush();
+  audioEncoder.close();
+  if (encodeErr) throw encodeErr;
+
+  muxer.finalize();
+  options.onProgress?.(1, outDuration, outDuration, 'Audiogram MP4');
+  return { blob: new Blob([target.buffer], { type: 'video/mp4' }), ext: 'mp4' };
+}
+
 export async function burnSubtitlesToVideo(
   videoBlob: Blob,
   cues: SubtitleCue[],
   options: HardsubRenderOptions
 ): Promise<{ blob: Blob; ext: string }> {
+  if (options.isAudioOnly) {
+    return await renderAudiogramToVideo(videoBlob, cues, options);
+  }
   if ((options.engineMode || 'auto-mp4') === 'auto-mp4' && isWebCodecsMp4Supported()) {
     try {
       return await burnSubtitlesWebCodecsMp4(videoBlob, cues, options);
